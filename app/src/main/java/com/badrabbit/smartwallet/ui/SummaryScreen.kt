@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +13,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,40 +81,38 @@ fun SummaryScreen(vm: WalletViewModel) {
         )
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Итоги", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
+        item { PageTitle("Итоги") }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (m in PeriodMode.entries) EvaChip(m.title, mode == m, {
-                    mode = m
-                    when (m) {
-                        PeriodMode.WEEK -> set(Period.week(today))
-                        PeriodMode.MONTH -> set(Period.month(today))
-                        PeriodMode.CUSTOM -> pickRange = true
-                    }
-                })
+            EvaTabs(PeriodMode.entries, mode, { it.title }) { m ->
+                mode = m
+                when (m) {
+                    PeriodMode.WEEK -> set(Period.week(today))
+                    PeriodMode.MONTH -> set(Period.month(today))
+                    PeriodMode.CUSTOM -> pickRange = true
+                }
             }
         }
         item {
-            Row(Modifier.fillMaxWidth().clip(Eva.RTile).background(Eva.Surf1), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { set(period.shift(mode, -1)) }) { Icon(EvaIcons.Left, "Предыдущий период") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EvaIconButton("chevron_left", "Предыдущий период", { set(period.shift(mode, -1)) })
                 Text(
                     when (mode) {
                         PeriodMode.MONTH -> monthText(period.from)
                         else -> "${shortDate(period.from)} — ${shortDate(period.to)} ${period.to.year}"
                     },
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge,
+                    Modifier.weight(1f).padding(horizontal = 4.dp), style = EvaType.LMedium,
                 )
-                if (mode == PeriodMode.CUSTOM) TextButton(onClick = { pickRange = true }) { Text("Изменить") }
-                IconButton(onClick = { set(period.shift(mode, 1)) }) { Icon(EvaIcons.Right, "Следующий период") }
+                if (mode == PeriodMode.CUSTOM) EvaButton("Изменить", { pickRange = true }, kind = Btn.Text, icon = "calendar_month")
+                EvaIconButton("chevron_right", "Следующий период", { set(period.shift(mode, 1)) })
             }
         }
-        if (summaries.isEmpty()) item { EvaCard { EmptyState("За этот период трат нет.") } }
+        if (summaries.isEmpty()) item { EmptyRow("За этот период трат нет.") }
         for (s in summaries) {
             item(key = "total${s.currency}") { TotalCard(s) }
-            if (s.byCategory.isNotEmpty()) item(key = "cat${s.currency}") { Breakdown("По категориям", s, s.byCategory, categories) }
-            if (s.byCard.isNotEmpty()) item(key = "card${s.currency}") { Breakdown("По картам", s, s.byCard, categories) }
-            if (s.topMerchants.isNotEmpty()) item(key = "top${s.currency}") { Breakdown("Топ магазинов", s, s.topMerchants, categories) }
+            if (s.byCategory.isNotEmpty()) item(key = "cat${s.currency}") { Breakdown("По категориям", s, s.byCategory, categories, "category") }
+            if (s.byCard.isNotEmpty()) item(key = "card${s.currency}") { Breakdown("По картам", s, s.byCard, categories, "credit_card") }
+            if (s.topMerchants.isNotEmpty()) item(key = "top${s.currency}") { Breakdown("Топ магазинов", s, s.topMerchants, categories, "payments") }
         }
     }
 
@@ -133,30 +125,31 @@ fun SummaryScreen(vm: WalletViewModel) {
         DatePickerDialog(
             onDismissRequest = { pickRange = false },
             confirmButton = {
-                TextButton(
-                    enabled = state.selectedStartDateMillis != null,
-                    onClick = {
-                        val start = day(state.selectedStartDateMillis!!)
-                        set(Period(start, state.selectedEndDateMillis?.let(::day) ?: start))
-                        mode = PeriodMode.CUSTOM
-                        pickRange = false
-                    },
-                ) { Text("Выбрать") }
+                EvaButton("Выбрать", kind = Btn.Pri, enabled = state.selectedStartDateMillis != null, onClick = {
+                    val start = day(state.selectedStartDateMillis!!)
+                    set(Period(start, state.selectedEndDateMillis?.let(::day) ?: start))
+                    mode = PeriodMode.CUSTOM
+                    pickRange = false
+                })
             },
-            dismissButton = { TextButton(onClick = { pickRange = false }) { Text("Отмена") } },
+            dismissButton = { EvaButton("Отмена", { pickRange = false }, kind = Btn.Text) },
         ) {
             DateRangePicker(state, Modifier.height(480.dp), title = { Text("Период", Modifier.padding(start = 24.dp, top = 16.dp)) })
         }
     }
 }
 
+/** Итог периода: крупная сумма, полоса долей категорий и сравнение с прошлым периодом. */
 @Composable
 private fun TotalCard(s: CurrencySummary) {
-    EvaCard {
-        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Потрачено", style = MaterialTheme.typography.labelMedium, color = Eva.Fg3)
-            Text(money(s.totalMinor, s.currency), style = MaterialTheme.typography.displaySmall)
-            val diff = s.totalMinor - s.previousTotalMinor
+    val diff = s.totalMinor - s.previousTotalMinor
+    EvaCard(title = "Потрачено", aside = "операций: ${s.count}") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(money(s.totalMinor, s.currency), style = EvaType.Fig)
+            if (s.totalMinor > 0) {
+                // Доли самых крупных категорий; остальное — пустая дорожка.
+                ShareBar(s.byCategory.filter { it.amountMinor > 0 }.take(4).map { (it.amountMinor.toFloat() / s.totalMinor).coerceIn(0f, 1f) to Eva.Pri })
+            }
             Text(
                 when {
                     s.previousTotalMinor == 0L -> "В прошлом периоде трат не было"
@@ -167,29 +160,33 @@ private fun TotalCard(s: CurrencySummary) {
                         "На ${money(kotlin.math.abs(diff), s.currency)} (${pct}%) ${if (diff > 0) "больше" else "меньше"}, чем в прошлом периоде"
                     }
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (diff > 0 && s.previousTotalMinor != 0L) Eva.OnLateC else Eva.Fg2,
+                style = EvaType.S, color = Eva.Fg2,
             )
-            Text("Операций: ${s.count}", style = MaterialTheme.typography.labelMedium, color = Eva.Fg3)
         }
     }
 }
 
 @Composable
-private fun Breakdown(title: String, s: CurrencySummary, slices: List<Slice>, categories: List<CategoryEntity>) {
+private fun Breakdown(title: String, s: CurrencySummary, slices: List<Slice>, categories: List<CategoryEntity>, icon: String) {
     val max = slices.maxOf { it.amountMinor }.coerceAtLeast(1)
-    EvaCard(title = title, aside = currencySign(s.currency)) {
-        for (slice in slices) {
-            val color = slice.categoryId?.let { id -> categories.firstOrNull { it.id == id }?.let { Color(it.color) } } ?: Eva.Pri
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row {
-                    Text(slice.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(money(slice.amountMinor, s.currency), style = MaterialTheme.typography.bodyMedium)
+    Column {
+        SegHeader(title, aside = currencySign(s.currency))
+        SegList(slices) { slice ->
+            val category = slice.categoryId?.let { id -> categories.firstOrNull { it.id == id } }
+            when {
+                category != null -> CategoryIcon(category)
+                slice.key == "none" -> CategoryIcon(null)
+                else -> ToneIcon(icon, 0)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(slice.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(money(slice.amountMinor, s.currency), style = EvaType.Num)
                 }
                 // Доля от самой большой строки; отрицательные (возвратов больше, чем покупок) — без полосы.
                 val share = (slice.amountMinor.coerceAtLeast(0).toFloat() / max).coerceIn(0f, 1f)
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(Eva.RPill).background(Eva.Surf2)) {
-                    if (share > 0f) Box(Modifier.fillMaxWidth(share).height(6.dp).clip(Eva.RPill).background(color))
+                    if (share > 0f) Box(Modifier.fillMaxWidth(share).height(6.dp).clip(Eva.RPill).background(Eva.Pri))
                 }
             }
         }

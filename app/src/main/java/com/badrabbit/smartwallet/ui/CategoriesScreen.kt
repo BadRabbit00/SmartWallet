@@ -4,27 +4,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,9 +33,12 @@ import com.badrabbit.smartwallet.data.CategoryEntity
 import com.badrabbit.smartwallet.data.MerchantRuleEntity
 import com.badrabbit.smartwallet.domain.MatchType
 
-private val palette = listOf(
-    0xFF2E7D32, 0xFFEF6C00, 0xFFF9A825, 0xFF6A1B9A, 0xFF1565C0, 0xFFC62828,
-    0xFFAD1457, 0xFF4E342E, 0xFF00838F, 0xFF455A64, 0xFF757575, 0xFFE57368,
+/** Значки Material Symbols, из которых выбирается значок категории. */
+val CATEGORY_ICONS = listOf(
+    "shopping_cart", "restaurant", "local_cafe", "local_taxi", "directions_car", "local_gas_station", "flight",
+    "autorenew", "smartphone", "medication", "fitness_center", "checkroom", "home", "build", "movie", "sports_esports",
+    "school", "child_care", "pets", "redeem", "savings", "payments", "account_balance", "credit_card", "sync_alt",
+    "inventory_2", "category",
 )
 
 private fun matchTitle(t: MatchType) = when (t) {
@@ -60,53 +55,41 @@ fun CategoriesScreen(vm: WalletViewModel) {
     var editCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var editRule by remember { mutableStateOf<MerchantRuleEntity?>(null) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Категории и правила", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
+        item { PageTitle("Категории и правила") }
         item {
-            EvaCard(title = "Категории", aside = categories.size.toString()) {
-                for (c in categories) {
-                    Row(
-                        Modifier.fillMaxWidth().clickable { editCategory = c }.padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CategoryDot(c, 36)
-                        Spacer(Modifier.width(12.dp))
-                        Text(c.name, Modifier.weight(1f))
-                        if (!c.countsAsSpending) EvaTag("не трата")
-                    }
+            Column {
+                SegHeader("Категории", count = categories.size.toString())
+                SegList(categories, onClick = { editCategory = it }) { c ->
+                    CategoryIcon(c)
+                    Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!c.countsAsSpending) EvaTag("не трата")
+                    Sym("chevron_right", tint = Eva.Fg3)
                 }
-                FilledTonalButton(onClick = { editCategory = CategoryEntity(name = "", icon = "📦", color = palette.last()) }, Modifier.padding(start = 20.dp, top = 8.dp)) {
-                    Text("Добавить категорию")
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                    EvaButton("Добавить категорию", { editCategory = CategoryEntity(name = "", icon = "category", color = 0) }, icon = "add")
                 }
             }
         }
         item {
-            EvaCard(title = "Правила", aside = rules.size.toString()) {
-                if (rules.isEmpty()) {
-                    Text(
-                        "Правил пока нет. Они появляются, когда ты назначаешь категорию покупке и выбираешь «Запомнить».",
-                        Modifier.padding(horizontal = 20.dp), color = Eva.Fg3, style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                for (r in rules) {
+            Column {
+                SegHeader("Правила", count = rules.size.toString(), aside = "магазин → категория")
+                if (rules.isEmpty()) EmptyRow("Правил пока нет. Они появляются, когда ты назначаешь категорию покупке и выбираешь «Запомнить».")
+                SegList(rules, onClick = { editRule = it }) { r ->
                     val c = categories.firstOrNull { it.id == r.categoryId }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { editRule = r }.padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(r.pattern, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(matchTitle(r.matchType), style = MaterialTheme.typography.labelMedium, color = Eva.Fg3)
-                        }
-                        Text("→ ${c?.icon.orEmpty()} ${c?.name.orEmpty()}", color = Eva.Fg2, style = MaterialTheme.typography.bodySmall)
+                    CategoryIcon(c)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(r.pattern, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(matchTitle(r.matchType), style = EvaType.Xs, color = Eva.Fg3)
                     }
+                    EvaTag(c?.name ?: "нет категории")
                 }
-                Row(Modifier.padding(start = 20.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(
-                        enabled = categories.isNotEmpty(),
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+                    EvaButton("Применить к операциям", { vm.applyRules() }, kind = Btn.Text)
+                    EvaButton(
+                        "Добавить правило", icon = "add", enabled = categories.isNotEmpty(),
                         onClick = { editRule = MerchantRuleEntity(pattern = "", matchType = MatchType.PREFIX, categoryId = categories.first().id) },
-                    ) { Text("Добавить правило") }
-                    TextButton(onClick = { vm.applyRules() }) { Text("Применить к операциям") }
+                    )
                 }
             }
         }
@@ -121,52 +104,61 @@ fun CategoriesScreen(vm: WalletViewModel) {
 private fun CategoryDialog(initial: CategoryEntity, onDismiss: () -> Unit, onSave: (CategoryEntity) -> Unit, onDelete: () -> Unit) {
     var name by remember { mutableStateOf(initial.name) }
     var icon by remember { mutableStateOf(initial.icon) }
-    var color by remember { mutableStateOf(initial.color) }
+    var tone by remember { mutableStateOf(initial.color) }
     var counts by remember { mutableStateOf(initial.countsAsSpending) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.id == 0L) "Новая категория" else "Категория") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(icon, { icon = it.take(4) }, Modifier.width(84.dp), label = { Text("Значок") }, singleLine = true)
-                    OutlinedTextField(name, { name = it }, Modifier.weight(1f), label = { Text("Название") }, singleLine = true)
+    EvaDialog(
+        if (initial.id == 0L) "Новая категория" else "Категория",
+        onDismiss,
+        actions = {
+            if (initial.id != 0L) EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
+            EvaButton("Отмена", onDismiss, kind = Btn.Text)
+            EvaButton("Сохранить", enabled = name.isNotBlank(), kind = Btn.Pri, onClick = {
+                onSave(initial.copy(name = name.trim(), icon = icon, color = tone, countsAsSpending = counts))
+            })
+        },
+    ) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToneIcon(icon, tone, size = 48)
+            EvaField("Название", name, { name = it }, Modifier.weight(1f))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Значок", style = EvaType.S, color = Eva.Fg2)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in CATEGORY_ICONS) {
+                    val on = i == icon
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(if (on) Eva.Surf3 else Eva.Surf1).clickable { icon = i },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym(i, tint = if (on) Eva.Fg else Eva.Fg2) }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (p in palette) {
-                        Spacer(
-                            Modifier.size(32.dp).clip(CircleShape).background(Color(p))
-                                .border(2.dp, if (p == color) Eva.Fg else Color.Transparent, CircleShape)
-                                .clickable { color = p },
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Считать тратой")
-                        Text("Выключи для переводов себе и подобного", style = MaterialTheme.typography.labelMedium, color = Eva.Fg3)
-                    }
-                    Switch(counts, { counts = it })
-                }
-                if (initial.id != 0L) TextButton(onClick = { confirmDelete = true }) { Text("Удалить категорию") }
             }
-        },
-        confirmButton = {
-            Button(enabled = name.isNotBlank(), onClick = {
-                onSave(initial.copy(name = name.trim(), icon = icon.trim().ifEmpty { "📦" }, color = color, countsAsSpending = counts))
-            }) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Цвет", style = EvaType.S, color = Eva.Fg2)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eva.Tones.forEachIndexed { i, (bg, fg) ->
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).background(bg)
+                            .border(2.dp, if (i.toLong() == tone) fg else Color.Transparent, CircleShape)
+                            .clickable { tone = i.toLong() },
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Считать тратой")
+                Text("Выключи для переводов себе и подобного", style = EvaType.Xs, color = Eva.Fg3)
+            }
+            EvaToggle(counts, { counts = it })
+        }
+    }
     if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Удалить «${initial.name}»?") },
-            text = { Text("Операции останутся, но окажутся без категории. Правила этой категории удалятся.") },
-            confirmButton = { Button(onClick = { confirmDelete = false; onDelete() }) { Text("Удалить") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Оставить") } },
+        EvaConfirm(
+            "Удалить «${initial.name}»?", "Операции останутся, но окажутся без категории. Правила этой категории удалятся.",
+            confirm = "Удалить", dismiss = "Оставить", onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false },
         )
     }
 }
@@ -185,30 +177,27 @@ private fun RuleDialog(
     var priority by remember { mutableStateOf(initial.priority.toString()) }
     val regexOk = type != MatchType.REGEX || runCatching { Regex(pattern) }.isSuccess
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (initial.id == 0L) "Новое правило" else "Правило") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    pattern, { pattern = it }, Modifier.fillMaxWidth(), label = { Text("Магазин") }, singleLine = true, isError = !regexOk,
-                    supportingText = { Text(if (regexOk) "Сравнивается с ключом магазина, например MAGNUM" else "Ошибка в регулярном выражении") },
-                )
-                Picker("Как сравнивать", type, MatchType.entries, ::matchTitle) { type = it }
-                Picker("Категория", categoryId, categories.map { it.id }, { id -> categories.firstOrNull { it.id == id }?.let { "${it.icon} ${it.name}" } ?: "—" }) { categoryId = it }
-                OutlinedTextField(
-                    priority, { v -> priority = v.filter { it.isDigit() }.take(3) }, Modifier.fillMaxWidth(), label = { Text("Приоритет") }, singleLine = true,
-                    supportingText = { Text("Чем больше, тем раньше срабатывает среди правил того же вида") },
-                )
-                if (initial.id != 0L) TextButton(onClick = onDelete) { Text("Удалить правило") }
-            }
-        },
-        confirmButton = {
-            Button(enabled = pattern.isNotBlank() && regexOk, onClick = {
+    EvaDialog(
+        if (initial.id == 0L) "Новое правило" else "Правило",
+        onDismiss,
+        actions = {
+            if (initial.id != 0L) EvaButton("Удалить", onDelete, kind = Btn.Text, icon = "delete")
+            EvaButton("Отмена", onDismiss, kind = Btn.Text)
+            EvaButton("Сохранить", enabled = pattern.isNotBlank() && regexOk, kind = Btn.Pri, onClick = {
                 val p = if (type == MatchType.REGEX) pattern.trim() else pattern.trim().uppercase()
                 onSave(initial.copy(pattern = p, matchType = type, categoryId = categoryId, priority = priority.toIntOrNull() ?: 0))
-            }) { Text("Сохранить") }
+            })
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
+    ) {
+        EvaField(
+            "Магазин", pattern, { pattern = it }, bad = !regexOk,
+            hint = if (regexOk) "Сравнивается с ключом магазина, например MAGNUM" else "Ошибка в регулярном выражении",
+        )
+        EvaSelect("Как сравнивать", type, MatchType.entries, ::matchTitle) { type = it }
+        EvaSelect("Категория", categoryId, categories.map { it.id }, { id -> categories.firstOrNull { it.id == id }?.name ?: "нет" }) { categoryId = it }
+        EvaField(
+            "Приоритет", priority, { v -> priority = v.filter { it.isDigit() }.take(3) }, keyboard = KeyboardType.Number,
+            hint = "Чем больше, тем раньше срабатывает среди правил того же вида",
+        )
+    }
 }

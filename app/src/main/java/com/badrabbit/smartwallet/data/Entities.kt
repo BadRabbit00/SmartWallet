@@ -100,8 +100,9 @@ data class MerchantRuleEntity(
 data class CategoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
+    /** Имя значка Material Symbols, например shopping_cart. */
     val icon: String,
-    /** ARGB. */
+    /** Номер тональной пары в палитре Eva (0 — нейтральная). */
     val color: Long,
     @ColumnInfo(name = "counts_as_spending") val countsAsSpending: Boolean = true,
 )

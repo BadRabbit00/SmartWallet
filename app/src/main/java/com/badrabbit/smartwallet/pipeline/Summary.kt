@@ -57,7 +57,7 @@ object SummaryCalculator {
                 previousTotalMinor = prevTotals[currency] ?: 0,
                 byCategory = slices { r ->
                     val c = r.category
-                    if (c == null) Triple("none", NO_CATEGORY, null) else Triple("c${c.id}", "${c.icon} ${c.name}", c.id)
+                    if (c == null) Triple("none", NO_CATEGORY, null) else Triple("c${c.id}", c.name, c.id)
                 },
                 byCard = slices { r -> r.tx.cardMask?.let { Triple(it, "•••• $it", null) } ?: Triple("none", NO_CARD, null) },
                 topMerchants = slices { r ->

@@ -185,8 +185,8 @@ class DeduplicatorTest {
 }
 
 class SummaryTest {
-    private val food = CategoryEntity(1, "Продукты", "🛒", 0)
-    private val transfers = CategoryEntity(2, "Переводы", "💸", 0, countsAsSpending = false)
+    private val food = CategoryEntity(1, "Продукты", "shopping_cart", 0)
+    private val transfers = CategoryEntity(2, "Переводы", "sync_alt", 0, countsAsSpending = false)
 
     private fun row(kind: TxKind, amount: Long, cat: CategoryEntity? = null, merchant: String? = "SHOP", card: String? = "1234", cur: String = "KZT") =
         TxRow(TransactionEntity(0, emptyList(), "KASPI", listOf("KASPI"), kind, amount, cur, merchant, merchant, card, 0, cat?.id), cat)
@@ -236,7 +236,7 @@ class SummaryTest {
 class ExportTest {
     /** Csv экранируется, сумма без double. */
     @Test fun csvIsEscapedAmountWithoutDouble() {
-        val cat = CategoryEntity(1, "Кафе, рестораны", "🍽️", 0)
+        val cat = CategoryEntity(1, "Кафе, рестораны", "restaurant", 0)
         val tx = TransactionEntity(7, listOf(1), "KASPI", listOf("GOOGLE_WALLET", "KASPI"), TxKind.PURCHASE, 125_050, "KZT",
             "Кафе \"У дома\"", "КАФЕ У ДОМА", "1234", 1_765_700_000_000, 1, note = "обед")
         val out = StringWriter().also { Export.writeTransactionsCsv(listOf(TxRow(tx, cat)), it) }.toString()

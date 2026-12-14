@@ -13,28 +13,28 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -44,9 +44,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -75,12 +78,9 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             EvaTheme {
-                // Surface здесь нет (фон рисуем сами), поэтому цвет текста по умолчанию задаём явно.
-                CompositionLocalProvider(LocalContentColor provides Eva.Fg) {
-                    Box(Modifier.fillMaxSize().evaGround()) {
-                        if (locked) LockScreen(::unlock)
-                        else WalletApp(lockAvailable = lockAvailable(), onOpenAccess = ::openNotificationAccess, onBattery = ::requestBatteryExemption)
-                    }
+                Box(Modifier.fillMaxSize().evaGround()) {
+                    if (locked) LockScreen(::unlock)
+                    else WalletApp(lockAvailable = lockAvailable(), onOpenAccess = ::openNotificationAccess, onBattery = ::requestBatteryExemption)
                 }
             }
         }
@@ -131,18 +131,50 @@ class MainActivity : FragmentActivity() {
 @Composable
 private fun LockScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Кошелёк", style = MaterialTheme.typography.headlineMedium)
+        Box(Modifier.size(72.dp).clip(CircleShape).background(Eva.Surf2), contentAlignment = Alignment.Center) { Sym("lock", size = 32, tint = Eva.Fg2) }
+        Text("Кошелёк", style = EvaType.H1)
         Text("Заблокировано", color = Eva.Fg3)
-        Button(onClick = onUnlock) { Text("Разблокировать") }
+        EvaButton("Разблокировать", onUnlock, kind = Btn.Pri, large = true)
     }
 }
 
-private enum class Tab(val title: String, val icon: ImageVector) {
-    FEED("Лента", EvaIcons.Home),
-    UNPARSED("Разбор", EvaIcons.Task),
-    SUMMARY("Итоги", EvaIcons.Chart),
-    CATEGORIES("Категории", EvaIcons.Filter),
-    SETTINGS("Настройки", EvaIcons.Settings),
+private enum class Tab(val title: String, val icon: String) {
+    FEED("Лента", "receipt_long"),
+    UNPARSED("Разбор", "fact_check"),
+    SUMMARY("Итоги", "bar_chart"),
+    CATEGORIES("Категории", "category"),
+    SETTINGS("Настройки", "settings"),
+}
+
+/** Нижняя навигация: значок в пилюле, текущий пункт — surf-3, счётчик — акцентный значок. */
+@Composable
+private fun EvaNavBar(current: Tab, pending: Int, onSelect: (Tab) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Eva.SurfOver).navigationBarsPadding().padding(horizontal = 4.dp, vertical = 10.dp),
+    ) {
+        for (t in Tab.entries) {
+            val on = t == current
+            Column(
+                Modifier.weight(1f).clip(Eva.RTile).clickable(remember { MutableInteractionSource() }, null) { onSelect(t) },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(contentAlignment = Alignment.TopEnd) {
+                    Box(
+                        Modifier.size(60.dp, 32.dp).clip(Eva.RPill).background(if (on) Eva.Surf3 else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) { Sym(t.icon, size = 22, tint = if (on) Eva.Fg else Eva.Fg2) }
+                    if (t == Tab.UNPARSED && pending > 0) {
+                        Text(
+                            if (pending > 99) "99+" else "$pending",
+                            Modifier.offset(x = 2.dp, y = (-4).dp).defaultMinSize(minWidth = 18.dp).clip(Eva.RPill).background(Eva.Pri).padding(horizontal = 5.dp, vertical = 1.dp),
+                            color = Eva.OnPri, style = EvaType.Xs.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold), textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+                Text(t.title, style = EvaType.Xs.copy(fontWeight = if (on) FontWeight.Medium else FontWeight.Normal), color = if (on) Eva.Fg else Eva.Fg2, maxLines = 1)
+            }
+        }
+    }
 }
 
 @Composable
@@ -182,34 +214,22 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
 
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(snackbar) },
+        contentColor = Eva.Fg,
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                // .toast: плашка surf-over с радиусом 20.
+                Text(
+                    data.visuals.message,
+                    Modifier.padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Eva.SurfOver)
+                        .border(1.dp, Eva.Edge, RoundedCornerShape(20.dp)).padding(horizontal = 20.dp, vertical = 14.dp),
+                    color = Eva.Fg,
+                )
+            }
+        },
         floatingActionButton = {
-            if (tab == Tab.FEED) FloatingActionButton(onClick = { adding = true }, containerColor = Eva.Pri, contentColor = Eva.OnPri) {
-                Icon(EvaIcons.Plus, "Добавить трату")
-            }
+            if (tab == Tab.FEED) EvaButton("Трата", { adding = true }, kind = Btn.Pri, icon = "add", large = true)
         },
-        bottomBar = {
-            NavigationBar(containerColor = Eva.SurfOver) {
-                for (t in Tab.entries) {
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = {
-                            if (t == Tab.UNPARSED && pending > 0) {
-                                BadgedBox(badge = { Badge(containerColor = Eva.WarnFill, contentColor = Color(0xFF1F1F1F)) { Text(if (pending > 99) "99+" else "$pending") } }) {
-                                    Icon(t.icon, null, Modifier.size(22.dp))
-                                }
-                            } else Icon(t.icon, null, Modifier.size(22.dp))
-                        },
-                        label = { Text(t.title, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Eva.OnPri, selectedTextColor = Eva.Fg, indicatorColor = Eva.Pri,
-                            unselectedIconColor = Eva.Fg2, unselectedTextColor = Eva.Fg3,
-                        ),
-                    )
-                }
-            }
-        },
+        bottomBar = { EvaNavBar(tab, pending) { tab = it } },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (tab) {

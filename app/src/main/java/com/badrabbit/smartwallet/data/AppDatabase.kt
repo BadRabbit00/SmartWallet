@@ -35,15 +35,15 @@ abstract class AppDatabase : RoomDatabase() {
 
 /** Стартовый набор категорий (спека §8). */
 val DEFAULT_CATEGORIES = listOf(
-    CategoryEntity(name = "Продукты", icon = "🛒", color = 0xFF2E7D32),
-    CategoryEntity(name = "Кафе и рестораны", icon = "🍽️", color = 0xFFEF6C00),
-    CategoryEntity(name = "Такси и транспорт", icon = "🚕", color = 0xFFF9A825),
-    CategoryEntity(name = "Подписки", icon = "🔁", color = 0xFF6A1B9A),
-    CategoryEntity(name = "Связь", icon = "📱", color = 0xFF1565C0),
-    CategoryEntity(name = "Здоровье", icon = "💊", color = 0xFFC62828),
-    CategoryEntity(name = "Одежда", icon = "👕", color = 0xFFAD1457),
-    CategoryEntity(name = "Дом", icon = "🏠", color = 0xFF8D6E63),
-    CategoryEntity(name = "Развлечения", icon = "🎬", color = 0xFF00838F),
-    CategoryEntity(name = "Переводы", icon = "💸", color = 0xFF455A64),
-    CategoryEntity(name = "Прочее", icon = "📦", color = 0xFF757575),
+    CategoryEntity(name = "Продукты", icon = "shopping_cart", color = 3),
+    CategoryEntity(name = "Кафе и рестораны", icon = "restaurant", color = 5),
+    CategoryEntity(name = "Такси и транспорт", icon = "local_taxi", color = 7),
+    CategoryEntity(name = "Подписки", icon = "autorenew", color = 2),
+    CategoryEntity(name = "Связь", icon = "smartphone", color = 4),
+    CategoryEntity(name = "Здоровье", icon = "medication", color = 6),
+    CategoryEntity(name = "Одежда", icon = "checkroom", color = 1),
+    CategoryEntity(name = "Дом", icon = "home", color = 5),
+    CategoryEntity(name = "Развлечения", icon = "movie", color = 2),
+    CategoryEntity(name = "Переводы", icon = "sync_alt", color = 0),
+    CategoryEntity(name = "Прочее", icon = "inventory_2", color = 0),
 )

@@ -83,7 +83,7 @@ class PipelineTest {
 
     /** Правило категории применяется при разборе. */
     @Test fun categoryRuleAppliedOnIngest() = runTest {
-        val cat = db.categoryDao().insert(CategoryEntity(name = "Продукты", icon = "🛒", color = 0))
+        val cat = db.categoryDao().insert(CategoryEntity(name = "Продукты", icon = "shopping_cart", color = 0))
         db.ruleDao().upsert(MerchantRuleEntity(pattern = "MAGNUM", matchType = MatchType.PREFIX, categoryId = cat))
         pipeline.ingest(raw(KASPI, "Kaspi Gold", "Покупка 2 450 ₸. MAGNUM CASH&CARRY ALMATY KZ", key = "k1"))
         pipeline.ingest(raw(KASPI, "Kaspi Gold", "Покупка 900 ₸. UNKNOWN SHOP", key = "k2"))
@@ -101,7 +101,7 @@ class PipelineTest {
 
     /** Перепарсинг пересобирает транзакции и сохраняет ручную категорию. */
     @Test fun reparseRebuildsAndKeepsManualCategory() = runTest {
-        val cat = db.categoryDao().insert(CategoryEntity(name = "Продукты", icon = "🛒", color = 0))
+        val cat = db.categoryDao().insert(CategoryEntity(name = "Продукты", icon = "shopping_cart", color = 0))
         pipeline.ingest(raw(WALLET, "Magnum", "2 450,00 ₸ • Visa •••• 1234", at = t0, key = "w1"))
         pipeline.ingest(raw(KASPI, "Kaspi Gold", "Покупка 2 450 ₸. MAGNUM", at = t0 + 40_000, key = "k1"))
         pipeline.ingest(raw(KASPI, "Kaspi Gold", "Возврат 300 ₸. SMALL", at = t0 + 90_000, key = "k2"))
@@ -126,7 +126,7 @@ class PipelineTest {
 
     /** Категория удалена - транзакция остаётся без категории, правило исчезает. */
     @Test fun deletingCategoryNullsTxAndDropsRule() = runTest {
-        val cat = CategoryEntity(name = "Продукты", icon = "🛒", color = 0).let { it.copy(id = db.categoryDao().insert(it)) }
+        val cat = CategoryEntity(name = "Продукты", icon = "shopping_cart", color = 0).let { it.copy(id = db.categoryDao().insert(it)) }
         db.ruleDao().upsert(MerchantRuleEntity(pattern = "MAGNUM", matchType = MatchType.EXACT, categoryId = cat.id))
         pipeline.ingest(raw(KASPI, "Kaspi Gold", "Покупка 2 450 ₸. MAGNUM", key = "k1"))
         assertEquals(cat.id, txs().single().categoryId)

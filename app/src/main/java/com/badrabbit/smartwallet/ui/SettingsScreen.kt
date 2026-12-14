@@ -6,22 +6,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,16 +30,17 @@ import com.badrabbit.smartwallet.pipeline.ALMATY
 import com.badrabbit.smartwallet.service.Discovery
 import java.time.LocalDate
 
+/** Заголовок и пояснение строки настроек. */
 @Composable
-private fun SwitchRow(title: String, hint: String?, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.labelMedium, color = Eva.Fg3)
-        }
-        Switch(checked, onChange, enabled = enabled)
+private fun RowScope.Label(title: String, hint: String? = null) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title)
+        if (hint != null) Text(hint, style = EvaType.Xs, color = Eva.Fg3)
     }
 }
+
+@Composable
+private fun Note(text: String) = Text(text, Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = EvaType.Xs, color = Eva.Fg3)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,141 +58,143 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportCsv) }
     val samples = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { it?.let(vm::exportRawSamples) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text("Настройки", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 4.dp, top = 8.dp)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
+        item { PageTitle("Настройки") }
 
         item {
-            EvaCard(title = "Сервис") {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
+            Column {
+                SegHeader("Сервис")
+                SegRow(0, 2) {
+                    Sym(if (service.connected) "check_circle" else if (service.accessGranted) "autorenew" else "notifications_off", size = 24, tint = if (service.connected) Eva.Ok else Eva.WarnFill)
+                    Label(
                         when {
-                            !service.accessGranted -> "Нет доступа к уведомлениям — траты не записываются."
-                            service.connected -> "Работает. " + if (service.lastPushAt == 0L) "Уведомлений ещё не было." else "Последний пуш ${ago(service.lastPushAt, service.now)}."
-                            else -> "Доступ выдан, сервис запускается."
+                            !service.accessGranted -> "Нет доступа к уведомлениям"
+                            service.connected -> "Работает"
+                            else -> "Запускается"
                         },
-                        color = if (service.accessGranted) Eva.Fg2 else Eva.OnWarnC,
+                        when {
+                            !service.accessGranted -> "Траты не записываются"
+                            service.lastPushAt == 0L -> "Уведомлений ещё не было"
+                            else -> "Последний пуш ${ago(service.lastPushAt, service.now)}"
+                        },
                     )
-                    Text(
-                        if (service.batteryExempt) "Работа в фоне разрешена." else "Система может усыпить сервис: работа в фоне не разрешена.",
-                        style = MaterialTheme.typography.bodySmall, color = Eva.Fg3,
-                    )
-                    Text(
-                        "Пуши банков можно сделать беззвучными, но не блокируй их: заблокированные сервис не увидит.",
-                        style = MaterialTheme.typography.bodySmall, color = Eva.Fg3,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = onOpenAccess) { Text("Доступ к уведомлениям") }
-                        if (!service.batteryExempt) TextButton(onClick = onBattery) { Text("Разрешить фон") }
-                    }
+                    EvaButton("Доступ", onOpenAccess)
                 }
+                SegRow(1, 2) {
+                    Sym(if (service.batteryExempt) "check_circle" else "warning", size = 24, tint = if (service.batteryExempt) Eva.Ok else Eva.WarnFill)
+                    Label("Работа в фоне", if (service.batteryExempt) "Разрешена" else "Не разрешена: система может усыпить сервис")
+                    if (!service.batteryExempt) EvaButton("Разрешить", onBattery)
+                }
+                Note("Пуши банков можно сделать беззвучными, но не блокируй их: заблокированные сервис не увидит.")
             }
         }
 
         item {
-            EvaCard(title = "Источники", aside = "белый список") {
-                for (s in sources) {
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(s.packageName, style = MaterialTheme.typography.labelMedium, color = Eva.Fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (Settings.DEFAULT_SOURCES.none { it.packageName == s.packageName }) {
-                            TextButton(onClick = { vm.settings.removeSource(s.packageName) }) { Text("Убрать") }
-                        }
-                        Switch(s.enabled, { vm.settings.setSourceEnabled(s.packageName, it) })
+            Column {
+                SegHeader("Источники", count = sources.count { it.enabled }.toString(), aside = "белый список")
+                SegList(sources) { s ->
+                    Label(s.label, s.packageName)
+                    if (Settings.DEFAULT_SOURCES.none { it.packageName == s.packageName }) {
+                        EvaIconButton("delete", "Убрать из списка", { vm.settings.removeSource(s.packageName) }, quiet = false)
                     }
+                    EvaToggle(s.enabled, { vm.settings.setSourceEnabled(s.packageName, it) })
                 }
-                Text(
-                    "Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.",
-                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = Eva.Fg3,
-                )
+                Note("Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
             }
         }
 
         item {
-            EvaCard(title = "Найти приложение банка") {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            EvaCard(title = "Найти приложение банка", aside = if (discovering) "осталось ${((discoveryUntil - service.now) / 60_000 + 1)} мин" else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         "На 10 минут покажу уведомления всех приложений — соверши оплату и добавь нужное в источники. " +
                             "Этот список живёт только в памяти и на диск не пишется.",
-                        style = MaterialTheme.typography.bodySmall, color = Eva.Fg3,
+                        style = EvaType.S, color = Eva.Fg2,
                     )
                     if (discovering) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            EvaTag("осталось ${((discoveryUntil - service.now) / 60_000 + 1)} мин", bg = Eva.WarnC, fg = Eva.OnWarnC)
-                            TextButton(onClick = { Discovery.stop() }) { Text("Остановить") }
-                        }
-                    } else {
-                        FilledTonalButton(enabled = service.accessGranted, onClick = { Discovery.start() }) { Text("Показать всё за 10 минут") }
-                    }
-                }
-                if (discovering) {
-                    if (seen.isEmpty()) EmptyState("Жду уведомлений…")
-                    for (n in seen.distinctBy { it.packageName to it.title to it.text }.take(40)) {
-                        val known = sources.any { it.packageName == n.packageName }
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(n.packageName, style = MaterialTheme.typography.labelMedium, color = Eva.PriText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(listOfNotNull(n.title, n.text).joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                n.channelId?.let { Text("канал: $it", style = MaterialTheme.typography.labelMedium, color = Eva.Fg3) }
+                        if (seen.isEmpty()) Text("Жду уведомлений", color = Eva.Fg3)
+                        for (n in seen.distinctBy { it.packageName to it.title to it.text }.take(40)) {
+                            val known = sources.any { it.packageName == n.packageName }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(n.packageName, style = EvaType.Xs, color = Eva.PriText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(listOfNotNull(n.title, n.text).joinToString(" · "), style = EvaType.S, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    n.channelId?.let { Text("канал: $it", style = EvaType.Xs, color = Eva.Fg3) }
+                                }
+                                if (known) EvaTag("в списке") else EvaButton("Добавить", { vm.settings.addSource(n.packageName, n.packageName.substringAfterLast('.')) })
                             }
-                            if (known) EvaTag("в списке") else TextButton(onClick = { vm.settings.addSource(n.packageName, n.packageName.substringAfterLast('.')) }) { Text("Добавить") }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        if (discovering) EvaButton("Остановить", { Discovery.stop() })
+                        else EvaButton("Показать всё за 10 минут", { Discovery.start() }, enabled = service.accessGranted, icon = "search")
+                    }
+                }
+            }
+        }
+
+        item {
+            Column {
+                SegHeader("Учёт")
+                SegRow(0, 1) {
+                    Label("Исходящие переводы — это траты", "Отдельный перевод можно исключить, сменив его тип на «Между своими счетами»")
+                    EvaToggle(state.transferOutIsSpending, { vm.settings.setTransferOutIsSpending(it) })
+                }
+            }
+        }
+
+        item {
+            Column {
+                SegHeader("Безопасность")
+                SegRow(0, 2) {
+                    Sym("lock", size = 24, tint = Eva.Fg2)
+                    Label(
+                        "Блокировка при открытии",
+                        if (lockAvailable) "Отпечаток, лицо или код телефона" else "Недоступна: на телефоне не настроена блокировка экрана",
+                    )
+                    EvaToggle(state.lockEnabled && lockAvailable, { vm.settings.setLockEnabled(it) }, enabled = lockAvailable)
+                }
+                SegRow(1, 2) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            EvaField(
+                                "Хранить исходные уведомления, дней", retention,
+                                { v ->
+                                    retention = v.filter { it.isDigit() }.take(4)
+                                    retention.toIntOrNull()?.takeIf { it > 0 }?.let { vm.settings.setRawRetentionDays(it) }
+                                },
+                                Modifier.weight(1f), keyboard = KeyboardType.Number,
+                                hint = "Сейчас в базе: $rawCount. Сами операции хранятся бессрочно.",
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            EvaButton("Удалить старые сейчас", { vm.purgeRaw() }, icon = "delete")
                         }
                     }
                 }
+                Note("У приложения нет доступа в интернет. База зашифрована, ключ хранится в защищённом хранилище телефона, в резервные копии она не попадает.")
             }
         }
 
         item {
-            EvaCard(title = "Учёт") {
-                SwitchRow("Исходящие переводы — это траты", "Отдельный перевод можно исключить, сменив его тип на «Между своими счетами»", state.transferOutIsSpending) {
-                    vm.settings.setTransferOutIsSpending(it)
+            Column {
+                SegHeader("Данные")
+                SegRow(0, 3) {
+                    Label("Экспорт в CSV", "Все операции одним файлом, место выбираешь сам")
+                    EvaButton("Сохранить", { csv.launch("wallet-$today.csv") }, icon = "download")
                 }
-            }
-        }
-
-        item {
-            EvaCard(title = "Безопасность") {
-                SwitchRow(
-                    "Блокировка при открытии",
-                    if (lockAvailable) "Отпечаток, лицо или код телефона" else "Недоступна: на телефоне не настроена блокировка экрана",
-                    state.lockEnabled && lockAvailable, enabled = lockAvailable,
-                ) { vm.settings.setLockEnabled(it) }
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Хранить исходные уведомления, дней")
-                        Text("Сейчас в базе: $rawCount. Сами операции хранятся бессрочно.", style = MaterialTheme.typography.labelMedium, color = Eva.Fg3)
-                    }
-                    OutlinedTextField(
-                        retention,
-                        { v ->
-                            retention = v.filter { it.isDigit() }.take(4)
-                            retention.toIntOrNull()?.takeIf { it > 0 }?.let { vm.settings.setRawRetentionDays(it) }
-                        },
-                        Modifier.width(88.dp), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    )
+                SegRow(1, 3) {
+                    Label("Образцы пушей", "Исходные уведомления для доработки разбора. В файле есть суммы и названия магазинов")
+                    EvaButton("Сохранить", { samples.launch("push-samples-$today.jsonl") }, icon = "download")
                 }
-                TextButton(onClick = { vm.purgeRaw() }, Modifier.padding(horizontal = 8.dp)) { Text("Удалить старые сейчас") }
-                Text(
-                    "У приложения нет доступа в интернет. База зашифрована, ключ хранится в защищённом хранилище телефона, в резервные копии она не попадает.",
-                    Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = Eva.Fg3,
-                )
-            }
-        }
-
-        item {
-            EvaCard(title = "Данные") {
-                Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = { csv.launch("wallet-$today.csv") }) { Text("Экспорт в CSV") }
-                        TextButton(onClick = { samples.launch("push-samples-$today.jsonl") }) { Text("Образцы пушей") }
-                    }
-                    Text("Образцы пушей — исходные уведомления для доработки разбора. Файл содержит суммы и названия магазинов.", style = MaterialTheme.typography.bodySmall, color = Eva.Fg3)
-                    Text("Перепарсить уведомления", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
-                    Text("Нужно после обновления правил разбора. Ручные правки и категории сохранятся.", style = MaterialTheme.typography.bodySmall, color = Eva.Fg3)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (d in listOf(7, 30, 90)) FilledTonalButton(onClick = { confirmReparse = d }) { Text("$d дней") }
-                        TextButton(onClick = { confirmReparse = 0 }) { Text("Всё") }
+                SegRow(2, 3) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Перепарсить уведомления")
+                        Text("Нужно после обновления правил разбора. Ручные правки и категории сохранятся.", style = EvaType.Xs, color = Eva.Fg3)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (d in listOf(7, 30, 90)) EvaChip("$d дней", false, { confirmReparse = d })
+                            EvaChip("Всё", false, { confirmReparse = 0 })
+                        }
                     }
                 }
             }
@@ -207,18 +202,16 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     }
 
     confirmReparse?.let { days ->
-        AlertDialog(
-            onDismissRequest = { confirmReparse = null },
-            title = { Text("Перепарсить ${if (days == 0) "все уведомления" else "за $days дней"}?") },
-            text = { Text("Автоматические операции за этот период будут собраны заново из исходных уведомлений.") },
-            confirmButton = {
-                Button(onClick = {
-                    val now = System.currentTimeMillis()
-                    vm.reparse(if (days == 0) 0 else now - days * 24L * 60 * 60 * 1000, now)
-                    confirmReparse = null
-                }) { Text("Перепарсить") }
+        EvaConfirm(
+            "Перепарсить ${if (days == 0) "все уведомления" else "за $days дней"}?",
+            "Автоматические операции за этот период будут собраны заново из исходных уведомлений.",
+            confirm = "Перепарсить", dismiss = "Отмена",
+            onConfirm = {
+                val now = System.currentTimeMillis()
+                vm.reparse(if (days == 0) 0 else now - days * 24L * 60 * 60 * 1000, now)
+                confirmReparse = null
             },
-            dismissButton = { TextButton(onClick = { confirmReparse = null }) { Text("Отмена") } },
+            onDismiss = { confirmReparse = null },
         )
     }
 }
