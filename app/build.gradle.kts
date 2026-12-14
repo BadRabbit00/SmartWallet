@@ -20,9 +20,25 @@ android {
         versionName = "1.0.0"
     }
 
+    // Постоянный ключ подписи приходит из окружения (секреты CI). Без него сборка
+    // подписывается обычным отладочным ключом, так что локально ничего настраивать не надо.
+    val keystorePath = System.getenv("SIGNING_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+    val permanent = keystorePath?.let { path ->
+        signingConfigs.create("permanent") {
+            storeFile = file(path)
+            storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
+        debug {
+            if (permanent != null) signingConfig = permanent
+        }
         release {
             isMinifyEnabled = false
+            if (permanent != null) signingConfig = permanent
         }
     }
 
