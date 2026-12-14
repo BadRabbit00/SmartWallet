@@ -59,16 +59,18 @@ class AppSmokeTest {
         suspend fun push(pkg: String, title: String, text: String, at: Long) =
             app.pipeline.ingest(raw(pkg, title, text, at = at, key = "k${k++}"))
 
-        push(WALLET, "Magnum", "12 450,00 ₸ • Visa •••• 1234", now - 30 * min)
-        push(KASPI, "Kaspi Gold", "Покупка 12 450 ₸. MAGNUM CASH&CARRY ALMATY KZ. Доступно: 215 300 ₸", now - 29 * min)
-        push(KASPI, "Kaspi Gold", "Покупка 2 300 ₸. YANDEX GO. Доступно: 213 000 ₸", now - 3 * 60 * min)
-        push(KASPI, "Kaspi QR", "Оплата 4 800 ₸ в Coffee Boom. Карта *4321", now - 5 * 60 * min)
-        push(KASPI, "Kaspi Gold", "Перевод 15 000 ₸. Получатель: Айгуль К. Доступно: 198 000 ₸", now - day - 2 * 60 * min)
-        push(KASPI, "Kaspi Gold", "Возврат 1 200 ₸. TECHNODOM. Доступно: 199 200 ₸", now - day - 4 * 60 * min)
-        push(KASPI, "Kaspi Gold", "Покупка 38 990 ₸. TECHNODOM ASTANA KZ. Доступно: 160 210 ₸", now - 2 * day)
+        push(WALLET, "Magnum", "12 450,00 ₸ с карты Kaspi Gold ••1234", now - 30 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 12 450 ₸ MAGNUM CASH&CARRY ALMATY KZ Доступно: 215 300 ₸", now - 36 * min)
+        push(KASPI, "Kaspi Gold", "Пополнение: 40 000 ₸ Гүлнұр А.", now - 2 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 2 300 ₸ YANDEX GO Доступно: 213 000 ₸", now - 3 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 4 800 ₸ Coffee Boom Доступно: 208 200 ₸", now - 5 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Превышен лимит на покупки и переводы в интернете. Попытка оплаты: 174,17 USD TRELLO.COM* ATLASSIAN Лимит: 25 000 ₸", now - 6 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Перевод: 15 000 ₸ Айгуль К. Доступно: 198 000 ₸", now - day - 2 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Возврат суммы: 1 200 ₸ TECHNODOM Доступно: 199 200 ₸", now - day - 4 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 38 990 ₸ TECHNODOM ASTANA KZ Доступно: 160 210 ₸", now - 2 * day)
         push(WALLET, "Steam", "$9.99 with Visa •••• 1234", now - 2 * day - 60 * min)
         push(KASPI, "Kaspi.kz", "Оплата прошла успешно", now - 10 * min)
-        push(KASPI, "Kaspi Gold", "Покупка 21 700 ₸. MAGNUM CASH&CARRY ALMATY KZ", now - 40 * day)
+        push(KASPI, "Kaspi Gold", "Покупка: 21 700 ₸ MAGNUM CASH&CARRY ALMATY KZ", now - 40 * day)
 
         val cats = app.database.categoryDao().all().associateBy { it.name }
         app.repository.rememberMerchant("MAGNUM CASH&CARRY", cats.getValue("Продукты").id)

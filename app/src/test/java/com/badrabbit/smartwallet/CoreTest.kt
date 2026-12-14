@@ -207,8 +207,20 @@ class SummaryTest {
         )
         val on = SummaryCalculator.summarize(rows, emptyList(), transferOutIsSpending = true).single()
         assertEquals(10_000L + 500 - 2_000 + 7_000, on.totalMinor)
+        // Поступления: входящий перевод, кэшбэк и пополнение; отказ не попадает ни в траты, ни в поступления.
+        assertEquals(100_000L + 300 + 50_000, on.incomeMinor)
+        assertEquals(3, on.incomeCount)
         val off = SummaryCalculator.summarize(rows, emptyList(), transferOutIsSpending = false).single()
         assertEquals(10_000L + 500 - 2_000, off.totalMinor)
+    }
+
+    /** Период только с отказом и поступлением: трат ноль, отказ нигде не учтён. */
+    @Test fun declinedIsNeverCounted() {
+        val s = SummaryCalculator.summarize(listOf(row(TxKind.DECLINED, 99_000), row(TxKind.TRANSFER_IN, 5_000, merchant = "Иван И")), emptyList(), true).single()
+        assertEquals(0L, s.totalMinor)
+        assertEquals(5_000L, s.incomeMinor)
+        assertEquals(listOf("Иван И" to 5_000L), s.incomeBySender.map { it.label to it.amountMinor })
+        assertEquals(emptyList<Any>(), SummaryCalculator.summarize(listOf(row(TxKind.DECLINED, 99_000)), emptyList(), true))
     }
 
     /** Разбивки и сравнение с прошлым периодом. */

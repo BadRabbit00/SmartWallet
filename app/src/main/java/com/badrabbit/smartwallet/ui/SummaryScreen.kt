@@ -110,9 +110,11 @@ fun SummaryScreen(vm: WalletViewModel) {
         if (summaries.isEmpty()) item { EmptyRow("За этот период трат нет.") }
         for (s in summaries) {
             item(key = "total${s.currency}") { TotalCard(s) }
+            if (s.incomeCount > 0 || s.previousIncomeMinor != 0L) item(key = "income${s.currency}") { IncomeCard(s) }
             if (s.byCategory.isNotEmpty()) item(key = "cat${s.currency}") { Breakdown("По категориям", s, s.byCategory, categories, "category") }
             if (s.byCard.isNotEmpty()) item(key = "card${s.currency}") { Breakdown("По картам", s, s.byCard, categories, "credit_card") }
             if (s.topMerchants.isNotEmpty()) item(key = "top${s.currency}") { Breakdown("Топ магазинов", s, s.topMerchants, categories, "payments") }
+            if (s.incomeBySender.isNotEmpty()) item(key = "in${s.currency}") { Breakdown("Поступления", s, s.incomeBySender, categories, "savings", income = true) }
         }
     }
 
@@ -166,8 +168,22 @@ private fun TotalCard(s: CurrencySummary) {
     }
 }
 
+/** Поступления за период и остаток: поступило минус потрачено. */
 @Composable
-private fun Breakdown(title: String, s: CurrencySummary, slices: List<Slice>, categories: List<CategoryEntity>, icon: String) {
+private fun IncomeCard(s: CurrencySummary) {
+    val net = s.incomeMinor - s.totalMinor
+    EvaCard(title = "Поступило", aside = "операций: ${s.incomeCount}") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("+" + money(s.incomeMinor, s.currency), style = EvaType.Fig, color = Eva.Ok)
+            KeyValue("Траты за период", money(s.totalMinor, s.currency))
+            KeyValue("Разница", (if (net > 0) "+" else "") + money(net, s.currency))
+            if (s.previousIncomeMinor != 0L) KeyValue("В прошлом периоде поступило", money(s.previousIncomeMinor, s.currency))
+        }
+    }
+}
+
+@Composable
+private fun Breakdown(title: String, s: CurrencySummary, slices: List<Slice>, categories: List<CategoryEntity>, icon: String, income: Boolean = false) {
     val max = slices.maxOf { it.amountMinor }.coerceAtLeast(1)
     Column {
         SegHeader(title, aside = currencySign(s.currency))
@@ -175,18 +191,18 @@ private fun Breakdown(title: String, s: CurrencySummary, slices: List<Slice>, ca
             val category = slice.categoryId?.let { id -> categories.firstOrNull { it.id == id } }
             when {
                 category != null -> CategoryIcon(category)
-                slice.key == "none" -> CategoryIcon(null)
-                else -> ToneIcon(icon, 0)
+                slice.key == "none" && !income -> CategoryIcon(null)
+                else -> ToneIcon(icon, if (income) 3 else 0)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(slice.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(money(slice.amountMinor, s.currency), style = EvaType.Num)
+                    Text((if (income) "+" else "") + money(slice.amountMinor, s.currency), style = EvaType.Num, color = if (income) Eva.Ok else Eva.Fg)
                 }
                 // Доля от самой большой строки; отрицательные (возвратов больше, чем покупок) — без полосы.
                 val share = (slice.amountMinor.coerceAtLeast(0).toFloat() / max).coerceIn(0f, 1f)
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(Eva.RPill).background(Eva.Surf2)) {
-                    if (share > 0f) Box(Modifier.fillMaxWidth(share).height(6.dp).clip(Eva.RPill).background(Eva.Pri))
+                    if (share > 0f) Box(Modifier.fillMaxWidth(share).height(6.dp).clip(Eva.RPill).background(if (income) Eva.Ok else Eva.Pri))
                 }
             }
         }

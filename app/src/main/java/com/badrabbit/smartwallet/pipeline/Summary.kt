@@ -16,6 +16,11 @@ data class CurrencySummary(
     val byCard: List<Slice>,
     val topMerchants: List<Slice>,
     val count: Int,
+    /** Поступления: входящие переводы, пополнения, кэшбэк. */
+    val incomeMinor: Long = 0,
+    val previousIncomeMinor: Long = 0,
+    val incomeBySender: List<Slice> = emptyList(),
+    val incomeCount: Int = 0,
 )
 
 /** Итоги за период (спека §9). Вся арифметика — в целых числах. */
@@ -32,6 +37,9 @@ object SummaryCalculator {
         return row.tx.amountMinor * row.tx.kind.spendingSign(transferOutIsSpending)
     }
 
+    /** Поступление по операции: сумма для входящего перевода, пополнения и кэшбэка, иначе 0. Отказы не считаются нигде. */
+    fun income(row: TxRow): Long = if (row.tx.kind.isIncome) row.tx.amountMinor else 0
+
     fun summarize(
         current: List<TxRow>,
         previous: List<TxRow>,
@@ -40,8 +48,11 @@ object SummaryCalculator {
     ): List<CurrencySummary> {
         val prevTotals = previous.groupBy { it.tx.currency }
             .mapValues { (_, rows) -> rows.sumOf { spending(it, transferOutIsSpending) } }
+        val prevIncome = previous.groupBy { it.tx.currency }.mapValues { (_, rows) -> rows.sumOf(::income) }
         val byCurrency = current.groupBy { it.tx.currency }
+            .filterValues { rows -> rows.any { spending(it, transferOutIsSpending) != 0L || income(it) != 0L } }
         return (byCurrency.keys + prevTotals.filterValues { it != 0L }.keys).distinct().map { currency ->
+            val incomes = byCurrency[currency].orEmpty().filter { income(it) != 0L }
             val rows = byCurrency[currency].orEmpty()
                 .map { it to spending(it, transferOutIsSpending) }
                 .filter { it.second != 0L }
@@ -65,6 +76,13 @@ object SummaryCalculator {
                     Triple(name, name, null)
                 }.take(topN),
                 count = rows.size,
+                incomeMinor = incomes.sumOf(::income),
+                previousIncomeMinor = prevIncome[currency] ?: 0,
+                incomeBySender = incomes
+                    .groupBy { it.tx.merchantRaw?.ifBlank { null } ?: it.tx.kind.title }
+                    .map { (name, list) -> Slice(name, name, list.sumOf(::income)) }
+                    .sortedByDescending { it.amountMinor }.take(topN),
+                incomeCount = incomes.size,
             )
         }.sortedWith(compareByDescending<CurrencySummary> { it.currency == "KZT" }.thenByDescending { it.totalMinor })
     }

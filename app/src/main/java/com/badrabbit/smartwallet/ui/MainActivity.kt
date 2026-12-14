@@ -191,7 +191,7 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
     val state by vm.settings.state.collectAsStateWithLifecycle()
     val connected by ListenerStatus.connected.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
-    val pending = failed.size + rows.count { it.category == null }
+    val pending = failed.size + rows.count { it.category == null && it.tx.kind.needsCategory }
 
     // Состояние сервиса перепроверяем при возврате в приложение и раз в полминуты.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }

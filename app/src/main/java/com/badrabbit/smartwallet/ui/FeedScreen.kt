@@ -88,8 +88,10 @@ fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> U
             val totals = dayRows.groupBy { it.tx.currency }
                 .mapValues { (_, r) -> r.sumOf { SummaryCalculator.spending(it, settings.transferOutIsSpending) } }
                 .filterValues { it != 0L }
+            val incomes = dayRows.groupBy { it.tx.currency }.mapValues { (_, r) -> r.sumOf(SummaryCalculator::income) }.filterValues { it != 0L }
+            val aside = (totals.map { money(it.value, it.key) } + incomes.map { "+" + money(it.value, it.key) }).joinToString(" · ")
             Column {
-                SegHeader(dayText(day), aside = totals.entries.joinToString(" · ") { money(it.value, it.key) }.ifEmpty { null })
+                SegHeader(dayText(day), aside = aside.ifEmpty { null })
                 SegList(dayRows, onClick = { openId = it.tx.id }) { TxLine(it, settings.transferOutIsSpending) }
             }
         }

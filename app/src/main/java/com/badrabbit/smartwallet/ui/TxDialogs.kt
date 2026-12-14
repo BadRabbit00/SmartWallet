@@ -58,6 +58,18 @@ fun sourceLabel(key: String): String = when (sourceOfKey(key)) {
     Source.MANUAL -> "вручную"
 }
 
+/** Значок операции: категория, а если её нет — значок по типу (поступление, отказ, свой перевод). */
+@Composable
+fun TxIcon(row: TxRow, size: Int = 40) {
+    val kind = row.tx.kind
+    when {
+        row.category != null || kind.needsCategory -> CategoryIcon(row.category, size)
+        kind == TxKind.DECLINED -> ToneIcon("block", 0, size = size)
+        kind.isIncome -> ToneIcon(if (kind == TxKind.CASHBACK) "redeem" else "savings", 3, size = size)
+        else -> ToneIcon("sync_alt", 0, size = size)
+    }
+}
+
 /** Значок категории в тональном кружке. Без категории — жёлтая метка: такую операцию надо разобрать. */
 @Composable
 fun CategoryIcon(category: CategoryEntity?, size: Int = 40) {
@@ -72,7 +84,9 @@ fun CategoryIcon(category: CategoryEntity?, size: Int = 40) {
 fun RowScope.TxLine(row: TxRow, transferOutIsSpending: Boolean) {
     val tx = row.tx
     val sign = tx.kind.spendingSign(transferOutIsSpending)
-    CategoryIcon(row.category)
+    val declined = tx.kind == TxKind.DECLINED
+    val plus = sign < 0 || tx.kind.isIncome
+    TxIcon(row)
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(tx.merchantRaw?.ifBlank { null } ?: tx.kind.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -82,10 +96,14 @@ fun RowScope.TxLine(row: TxRow, transferOutIsSpending: Boolean) {
         }
     }
     Text(
-        if (sign < 0) "+" + money(tx.amountMinor, tx.currency) else money(tx.amountMinor, tx.currency),
-        style = EvaType.Num.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium),
+        if (plus) "+" + money(tx.amountMinor, tx.currency) else money(tx.amountMinor, tx.currency),
+        // Отказ: оплата не прошла, сумма зачёркнута и ни в какие итоги не входит.
+        style = EvaType.Num.copy(
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            textDecoration = if (declined) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+        ),
         color = when {
-            sign < 0 -> Eva.Ok
+            plus -> Eva.Ok
             sign == 0 -> Eva.Fg3
             else -> Eva.Fg
         },
@@ -113,7 +131,7 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                CategoryIcon(row.category, 48)
+                TxIcon(row, 48)
                 Column {
                     Text(money(tx.amountMinor, tx.currency), style = EvaType.Fig)
                     Text(tx.merchantRaw?.ifBlank { null } ?: tx.kind.title, style = EvaType.L, color = Eva.Fg2)

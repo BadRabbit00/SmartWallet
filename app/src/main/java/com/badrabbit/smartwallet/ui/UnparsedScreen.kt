@@ -29,7 +29,7 @@ fun UnparsedScreen(vm: WalletViewModel) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val settings by vm.settings.state.collectAsStateWithLifecycle()
     val sources by vm.settings.sources.collectAsStateWithLifecycle()
-    val uncategorized = remember(rows) { rows.filter { it.category == null } }
+    val uncategorized = remember(rows) { rows.filter { it.category == null && it.tx.kind.needsCategory } }
     var resolving by remember { mutableStateOf<RawNotificationEntity?>(null) }
     var openId by remember { mutableStateOf<Long?>(null) }
 

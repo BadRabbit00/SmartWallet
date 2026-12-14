@@ -45,6 +45,12 @@ enum class TxKind(val title: String) {
         TRANSFER_OUT -> if (transferOutIsSpending) 1 else 0
         TRANSFER_IN, OWN_TRANSFER, CASHBACK, TOPUP, DECLINED -> 0
     }
+
+    /** Поступление денег: входящий перевод, пополнение, кэшбэк. Возврат сюда не входит — он уменьшает траты. */
+    val isIncome: Boolean get() = this == TRANSFER_IN || this == TOPUP || this == CASHBACK
+
+    /** Нужна ли операции категория. Поступления, свои переводы и отказы в «Неразобранное» не попадают. */
+    val needsCategory: Boolean get() = this == PURCHASE || this == FEE || this == REFUND || this == TRANSFER_OUT
 }
 
 /** Сырое уведомление в том виде, в каком его отдала система. */
