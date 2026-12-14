@@ -1,0 +1,167 @@
+package com.badrabbit.smartwallet.pipeline
+
+import androidx.room.withTransaction
+import com.badrabbit.smartwallet.data.AppDatabase
+import com.badrabbit.smartwallet.data.RawNotificationEntity
+import com.badrabbit.smartwallet.data.TransactionEntity
+import com.badrabbit.smartwallet.domain.MerchantNormalizer
+import com.badrabbit.smartwallet.domain.ParseResult
+import com.badrabbit.smartwallet.domain.ParseStatus
+import com.badrabbit.smartwallet.domain.RawNotification
+import com.badrabbit.smartwallet.domain.sourceKey
+import com.badrabbit.smartwallet.parse.ParserRegistry
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.abs
+
+enum class IngestOutcome { NOT_WHITELISTED, DUPLICATE, PARSED, MERGED, IGNORED, FAILED }
+
+/**
+ * Конвейер из спеки §3:
+ * SourceFilter → RawStore → Parser → Normalizer → Deduplicator → Categorizer → transactions.
+ */
+class Pipeline(
+    private val db: AppDatabase,
+    private val parsers: ParserRegistry,
+    /** Белый список пакетов. Всё, что не прошло, отбрасывается и нигде не хранится. */
+    private val isWhitelisted: (String) -> Boolean,
+) {
+    private val mutex = Mutex()
+    private val rawDao = db.rawDao()
+    private val txDao = db.transactionDao()
+
+    suspend fun ingest(n: RawNotification): IngestOutcome {
+        if (!isWhitelisted(n.packageName)) return IngestOutcome.NOT_WHITELISTED
+        return mutex.withLock {
+            db.withTransaction {
+                if (isRepeat(n)) return@withTransaction IngestOutcome.DUPLICATE
+                val entity = RawNotificationEntity(
+                    packageName = n.packageName, channelId = n.channelId, title = n.title, text = n.text,
+                    bigText = n.bigText, subText = n.subText, postTime = n.postTime.toEpochMilli(), sbnKey = n.sbnKey,
+                )
+                val id = rawDao.insert(entity)
+                if (id == -1L) return@withTransaction IngestOutcome.DUPLICATE // тот же sbn_key + post_time
+                process(entity.copy(id = id))
+            }
+        }
+    }
+
+    /**
+     * Идемпотентность (спека §7): то же уведомление, обновлённое системой (тот же ключ,
+     * тот же текст, почти то же время), не должно породить вторую запись.
+     */
+    private suspend fun isRepeat(n: RawNotification): Boolean {
+        val last = rawDao.latestByKey(n.sbnKey) ?: return false
+        val postTime = n.postTime.toEpochMilli()
+        if (last.postTime == postTime) return true
+        return last.title == n.title && last.text == n.text && last.bigText == n.bigText &&
+            abs(last.postTime - postTime) <= REPOST_WINDOW_MS
+    }
+
+    /** Разбор одного сырого уведомления и запись результата. Вызывать внутри транзакции БД. */
+    private suspend fun process(raw: RawNotificationEntity): IngestOutcome {
+        val n = raw.toDomain()
+        val parser = parsers.find(n)
+        if (parser == null) {
+            rawDao.setStatus(raw.id, ParseStatus.IGNORED, 0, "нет парсера для пакета")
+            return IngestOutcome.IGNORED
+        }
+        val result = runCatching { parser.parse(n) }
+            .getOrElse { ParseResult.Failed("ошибка парсера: ${it.javaClass.simpleName}") }
+
+        return when (result) {
+            is ParseResult.Ignored -> {
+                rawDao.setStatus(raw.id, ParseStatus.IGNORED, parser.version, result.reason)
+                IngestOutcome.IGNORED
+            }
+            is ParseResult.Failed -> {
+                rawDao.setStatus(raw.id, ParseStatus.FAILED, parser.version, result.reason)
+                IngestOutcome.FAILED
+            }
+            is ParseResult.Parsed -> {
+                val tx = result.tx
+                val key = sourceKey(parser.source, n.packageName)
+                val new = TransactionEntity(
+                    rawIds = listOf(raw.id),
+                    source = key,
+                    kind = tx.kind,
+                    amountMinor = tx.amountMinor,
+                    currency = tx.currency,
+                    merchantRaw = tx.merchantRaw?.trim()?.ifEmpty { null },
+                    merchantKey = MerchantNormalizer.key(tx.merchantRaw),
+                    cardMask = tx.cardMask?.takeLast(4),
+                    occurredAt = tx.occurredAt.toEpochMilli(),
+                    categoryId = null,
+                )
+                val rules = db.ruleDao().all()
+                val target = Deduplicator.findTarget(
+                    new,
+                    txDao.dedupCandidates(
+                        new.amountMinor, new.currency,
+                        new.occurredAt - Deduplicator.WINDOW_MS, new.occurredAt + Deduplicator.WINDOW_MS,
+                    ),
+                )
+                rawDao.setStatus(raw.id, ParseStatus.PARSED, parser.version, null)
+                if (target != null) {
+                    val merged = Deduplicator.merge(target, new)
+                    txDao.update(merged.copy(categoryId = merged.categoryId ?: Categorizer.categorize(merged.merchantKey, rules)))
+                    IngestOutcome.MERGED
+                } else {
+                    txDao.insert(new.copy(categoryId = Categorizer.categorize(new.merchantKey, rules)))
+                    IngestOutcome.PARSED
+                }
+            }
+        }
+    }
+
+    /**
+     * «Перепарсить сырые за период» (спека §5). Автоматические транзакции, построенные на этих
+     * пушах, пересобираются заново; выбранные вручную категории и заметки сохраняются.
+     * Записи, которые пользователь правил руками, и ручные траты не трогаются.
+     * Возвращает число обработанных уведомлений.
+     */
+    suspend fun reparse(from: Long, to: Long): Int = mutex.withLock {
+        db.withTransaction {
+            val toProcess = LinkedHashMap<Long, RawNotificationEntity>()
+            val keep = HashMap<Long, Pair<Long?, String?>>() // raw id → (категория, заметка)
+            val drop = HashSet<Long>()
+            val frozen = HashSet<Long>() // raw id записей, которые трогать нельзя
+
+            val inPeriod = rawDao.inPeriod(from, to)
+                .filter { it.parseStatus != ParseStatus.RESOLVED && it.parseStatus != ParseStatus.DISMISSED }
+            for (raw in inPeriod) {
+                for (tx in txDao.byRawId(raw.id)) {
+                    if (tx.isManual || tx.userEdited) {
+                        frozen += tx.rawIds
+                    } else if (drop.add(tx.id)) {
+                        // Склеенная транзакция может ссылаться на пуш за границей периода — берём и его.
+                        for (rawId in tx.rawIds) {
+                            keep[rawId] = tx.categoryId to tx.note
+                            if (rawId !in toProcess) rawDao.byId(rawId)?.let { toProcess[rawId] = it }
+                        }
+                    }
+                }
+                toProcess.putIfAbsent(raw.id, raw)
+            }
+            frozen.forEach { toProcess.remove(it) }
+            if (drop.isNotEmpty()) txDao.deleteByIds(drop.toList())
+
+            val ordered = toProcess.values.sortedWith(compareBy({ it.postTime }, { it.id }))
+            for (raw in ordered) process(raw)
+
+            // Возвращаем ручные категории и заметки.
+            for ((rawId, saved) in keep) {
+                val (categoryId, note) = saved
+                if (categoryId == null && note == null) continue
+                for (tx in txDao.byRawId(rawId)) {
+                    txDao.update(tx.copy(categoryId = categoryId ?: tx.categoryId, note = note ?: tx.note))
+                }
+            }
+            ordered.size
+        }
+    }
+
+    companion object {
+        const val REPOST_WINDOW_MS = 2 * 60 * 1000L
+    }
+}

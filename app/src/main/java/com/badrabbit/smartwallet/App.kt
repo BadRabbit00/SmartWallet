@@ -1,0 +1,32 @@
+package com.badrabbit.smartwallet
+
+import android.app.Application
+import com.badrabbit.smartwallet.data.AppDatabase
+import com.badrabbit.smartwallet.data.Repository
+import com.badrabbit.smartwallet.data.Settings
+import com.badrabbit.smartwallet.parse.ParserRegistry
+import com.badrabbit.smartwallet.pipeline.Pipeline
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Ручная сборка зависимостей — без DI-фреймворка (спека §3, §12).
+ * База открывается лениво: при первом обращении из сервиса или UI.
+ */
+class App : Application() {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val settings by lazy { Settings(this) }
+    val database by lazy { AppDatabase.openEncrypted(this) }
+    val pipeline by lazy { Pipeline(database, ParserRegistry.default(), settings::isWhitelisted) }
+    val repository by lazy { Repository(database, settings, pipeline) }
+
+    override fun onCreate() {
+        super.onCreate()
+        scope.launch {
+            repository.seedDefaults()
+            repository.purgeOldRaw()
+        }
+    }
+}
