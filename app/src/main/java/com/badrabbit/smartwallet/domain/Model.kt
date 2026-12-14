@@ -2,26 +2,27 @@ package com.badrabbit.smartwallet.domain
 
 import java.time.Instant
 
-/** Откуда пришла операция. */
-enum class Source {
-    GOOGLE_WALLET,
-    KASPI,
-    OTHER_BANK,
-    MANUAL;
+/**
+ * Вид источника — как читать его уведомления. Задаётся в настройках для каждого приложения,
+ * в коде нет привязки к конкретным пакетам.
+ */
+enum class SourceKind(val title: String) {
+    /** Банк: тип операции, сумма и магазин находятся в тексте по словам-признакам. */
+    BANK("Банк"),
 
-    /** При склейке имя магазина и маска карты берутся от банка — он обычно полнее (спека §7). */
-    val isBank: Boolean get() = this == KASPI || this == OTHER_BANK
+    /** Кошелёк: заголовок — магазин, текст начинается с суммы, слов-признаков нет. */
+    WALLET("Кошелёк"),
 }
 
-/**
- * Ключ источника, который хранится в transactions.source.
- * Для «прочих банков» включает пакет, чтобы два разных банка считались разными источниками.
- */
-fun sourceKey(source: Source, packageName: String): String =
-    if (source == Source.OTHER_BANK) "${source.name}:$packageName" else source.name
+const val MANUAL_SOURCE = "MANUAL"
 
-fun sourceOfKey(key: String): Source =
-    runCatching { Source.valueOf(key.substringBefore(':')) }.getOrDefault(Source.OTHER_BANK)
+/** Ключ источника в transactions.source: вид и пакет, например «BANK:kz.kaspi.mobile». */
+fun sourceKey(kind: SourceKind, packageName: String): String = "${kind.name}:$packageName"
+
+fun packageOfKey(key: String): String? = key.substringAfter(':', "").ifEmpty { null }
+
+/** При склейке имя магазина и маска карты берутся от банка — он обычно полнее (спека §7). */
+fun isBankKey(key: String): Boolean = key.startsWith(SourceKind.BANK.name + ":")
 
 /** Тип операции (спека §5). */
 enum class TxKind(val title: String) {

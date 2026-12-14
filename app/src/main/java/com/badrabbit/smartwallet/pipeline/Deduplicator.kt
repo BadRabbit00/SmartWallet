@@ -1,7 +1,7 @@
 package com.badrabbit.smartwallet.pipeline
 
 import com.badrabbit.smartwallet.data.TransactionEntity
-import com.badrabbit.smartwallet.domain.sourceOfKey
+import com.badrabbit.smartwallet.domain.isBankKey
 import kotlin.math.abs
 
 /**
@@ -27,7 +27,7 @@ object Deduplicator {
 
     /** Имя магазина и маска карты — от банка (обычно полнее), время — самое раннее. */
     fun merge(existing: TransactionEntity, new: TransactionEntity): TransactionEntity {
-        val newWins = sourceOfKey(new.source).isBank && !sourceOfKey(existing.source).isBank
+        val newWins = isBankKey(new.source) && !isBankKey(existing.source)
         val primary = if (newWins) new else existing
         val secondary = if (newWins) existing else new
         val merchantFromPrimary = primary.merchantKey != null

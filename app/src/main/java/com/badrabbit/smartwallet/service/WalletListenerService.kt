@@ -84,7 +84,7 @@ class WalletListenerService : NotificationListenerService() {
         Discovery.offer(SeenNotification(pkg, n.channelId, title, text, System.currentTimeMillis()))
 
         // SourceFilter: чужие уведомления (переписки и т.д.) отбрасываются здесь и нигде не хранятся.
-        if (!app.settings.isWhitelisted(pkg)) return
+        if (app.settings.kindOf(pkg, n.channelId) == null) return
         // Сводка группы дублирует дочерние уведомления.
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 

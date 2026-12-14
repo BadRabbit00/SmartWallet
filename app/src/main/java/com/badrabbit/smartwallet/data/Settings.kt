@@ -3,13 +3,23 @@ package com.badrabbit.smartwallet.data
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import com.badrabbit.smartwallet.parse.ParserRegistry
+import com.badrabbit.smartwallet.domain.SourceKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Источник уведомлений из белого списка. */
-data class SourceConfig(val packageName: String, val label: String, val enabled: Boolean)
+/**
+ * Источник уведомлений из белого списка: какое приложение слушать и как читать его уведомления.
+ * [channelPrefix] — необязательный фильтр канала: уведомления из других каналов этого приложения
+ * отбрасываются и не сохраняются (у Google Wallet покупки идут в канале tapandpay.transactions).
+ */
+data class SourceConfig(
+    val packageName: String,
+    val label: String,
+    val enabled: Boolean,
+    val kind: SourceKind = SourceKind.BANK,
+    val channelPrefix: String? = null,
+)
 
 /** Настройки приложения. Сами данные о тратах здесь не хранятся — только конфигурация. */
 class Settings(context: Context) {
@@ -29,16 +39,25 @@ class Settings(context: Context) {
         val batteryPromptShown: Boolean,
     )
 
-    /** Белый список: только включённые пакеты. Всё остальное сервис отбрасывает, не сохраняя. */
-    fun isWhitelisted(packageName: String): Boolean =
-        _sources.value.any { it.enabled && it.packageName == packageName }
+    /**
+     * Белый список: вид источника для включённого пакета (и подходящего канала) либо null.
+     * Всё, для чего вернулся null, сервис отбрасывает, не сохраняя.
+     */
+    fun kindOf(packageName: String, channelId: String?): SourceKind? =
+        _sources.value.firstOrNull { it.enabled && it.packageName == packageName }
+            ?.takeIf { s -> s.channelPrefix.isNullOrEmpty() || channelId?.startsWith(s.channelPrefix) == true }
+            ?.kind
 
-    fun setSourceEnabled(packageName: String, enabled: Boolean) =
-        saveSources(_sources.value.map { if (it.packageName == packageName) it.copy(enabled = enabled) else it })
+    fun source(packageName: String): SourceConfig? = _sources.value.firstOrNull { it.packageName == packageName }
 
-    fun addSource(packageName: String, label: String) {
-        if (_sources.value.any { it.packageName == packageName }) setSourceEnabled(packageName, true)
-        else saveSources(_sources.value + SourceConfig(packageName, label, true))
+    /** Добавляет источник или заменяет существующий с тем же пакетом. */
+    fun saveSource(config: SourceConfig) {
+        val list = _sources.value
+        saveSources(if (list.any { it.packageName == config.packageName }) list.map { if (it.packageName == config.packageName) config else it } else list + config)
+    }
+
+    fun setSourceEnabled(packageName: String, enabled: Boolean) {
+        source(packageName)?.let { saveSource(it.copy(enabled = enabled)) }
     }
 
     fun removeSource(packageName: String) = saveSources(_sources.value.filterNot { it.packageName == packageName })
@@ -63,16 +82,24 @@ class Settings(context: Context) {
     )
 
     private fun loadSources(): List<SourceConfig> {
-        val stored = prefs.getString(K_SOURCES, null) ?: return DEFAULT_SOURCES
+        val stored = prefs.getString(K_SOURCES, null) ?: return STARTER_SOURCES
         return stored.lines().mapNotNull { line ->
-            val parts = line.split('\t')
-            if (parts.size == 3) SourceConfig(parts[0], parts[1], parts[2] == "1") else null
+            val p = line.split('\t')
+            if (p.size < 3) return@mapNotNull null
+            SourceConfig(
+                p[0], p[1], p[2] == "1",
+                kind = p.getOrNull(3)?.let { k -> SourceKind.entries.firstOrNull { it.name == k } } ?: SourceKind.BANK,
+                channelPrefix = p.getOrNull(4)?.ifEmpty { null },
+            )
         }
     }
 
     private fun saveSources(list: List<SourceConfig>) {
+        fun clean(v: String) = v.replace('\t', ' ').replace('\n', ' ')
         prefs.edit {
-            putString(K_SOURCES, list.joinToString("\n") { "${it.packageName}\t${it.label.replace('\t', ' ')}\t${if (it.enabled) 1 else 0}" })
+            putString(K_SOURCES, list.joinToString("\n") {
+                listOf(it.packageName, clean(it.label), if (it.enabled) "1" else "0", it.kind.name, clean(it.channelPrefix.orEmpty())).joinToString("\t")
+            })
         }
         _sources.value = list
     }
@@ -86,10 +113,14 @@ class Settings(context: Context) {
         private const val K_LAST_PUSH = "last_push_at"
         private const val K_BATTERY = "battery_prompt_shown"
 
-        val DEFAULT_SOURCES = listOf(
-            SourceConfig(ParserRegistry.WALLET_PACKAGE, "Google Wallet", true),
-            SourceConfig(ParserRegistry.GMS_PACKAGE, "Google Play services (пуши Wallet)", true),
-            SourceConfig(ParserRegistry.KASPI_PACKAGE, "Kaspi.kz", true),
+        /**
+         * Стартовый набор при первой установке. Это обычные записи списка: их можно менять и удалять,
+         * больше нигде в коде эти пакеты не упоминаются.
+         */
+        val STARTER_SOURCES = listOf(
+            SourceConfig("com.google.android.apps.walletnfcrel", "Google Wallet", true, SourceKind.WALLET, "tapandpay.transactions"),
+            SourceConfig("com.google.android.gms", "Google Play services (старые пуши Wallet)", true, SourceKind.WALLET, "tapandpay.transactions"),
+            SourceConfig("kz.kaspi.mobile", "Kaspi.kz", true, SourceKind.BANK),
         )
     }
 }

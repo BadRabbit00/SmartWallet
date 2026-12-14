@@ -36,26 +36,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.badrabbit.smartwallet.data.CategoryEntity
 import com.badrabbit.smartwallet.data.RawNotificationEntity
 import com.badrabbit.smartwallet.data.TransactionEntity
-import com.badrabbit.smartwallet.domain.Source
+import com.badrabbit.smartwallet.data.SourceConfig
+import com.badrabbit.smartwallet.domain.MANUAL_SOURCE
+import com.badrabbit.smartwallet.domain.SourceKind
 import com.badrabbit.smartwallet.domain.TxKind
 import com.badrabbit.smartwallet.domain.sourceKey
-import com.badrabbit.smartwallet.domain.sourceOfKey
+import com.badrabbit.smartwallet.domain.packageOfKey
 import com.badrabbit.smartwallet.parse.AmountParser
-import com.badrabbit.smartwallet.parse.ParserRegistry
 import com.badrabbit.smartwallet.pipeline.ALMATY
 import com.badrabbit.smartwallet.pipeline.TxRow
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneOffset
 
-fun sourceLabel(key: String): String = when (sourceOfKey(key)) {
-    Source.GOOGLE_WALLET -> "Google Wallet"
-    Source.KASPI -> "Kaspi"
-    Source.OTHER_BANK -> key.substringAfter(':', "банк")
-    Source.MANUAL -> "вручную"
+/** Название источника для показа: метка из настроек, а если источник уже удалён — имя пакета. */
+fun sourceLabel(key: String, sources: List<SourceConfig>): String {
+    val pkg = packageOfKey(key) ?: return "вручную"
+    return sources.firstOrNull { it.packageName == pkg }?.label ?: pkg
 }
 
 /** Значок операции: категория, а если её нет — значок по типу (поступление, отказ, свой перевод). */
@@ -118,6 +119,7 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
     var editing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var rememberFor by remember { mutableStateOf<CategoryEntity?>(null) }
+    val sources by vm.settings.sources.collectAsStateWithLifecycle()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -141,7 +143,7 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
                 EvaTag(tx.kind.title, kind = if (tx.kind == TxKind.DECLINED) TagKind.Late else TagKind.Plain)
                 EvaTag("${shortDate(dayOf(tx.occurredAt))}, ${timeText(tx.occurredAt)}")
                 tx.cardMask?.let { EvaTag("карта •• $it") }
-                EvaTag(tx.mergedSources.joinToString(" + ") { sourceLabel(it) })
+                EvaTag(tx.mergedSources.joinToString(" + ") { sourceLabel(it, sources) })
                 tx.merchantKey?.let { EvaTag("ключ: $it") }
             }
             tx.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = Eva.Fg2, style = EvaType.S) }
@@ -208,6 +210,8 @@ fun TxEditor(
     raw: RawNotificationEntity?,
     categories: List<CategoryEntity>,
     onDismiss: () -> Unit,
+    /** Вид источника для пуша из «Неразобранного»; для ручной траты не нужен. */
+    rawKind: SourceKind = SourceKind.BANK,
     onSave: (TransactionEntity) -> Unit,
 ) {
     val startMs = initial?.occurredAt ?: raw?.postTime ?: System.currentTimeMillis()
@@ -236,7 +240,7 @@ fun TxEditor(
             EvaButton("Сохранить", enabled = valid, kind = Btn.Pri, onClick = {
                 val at = day.atTime(parsedTime!!).atZone(ALMATY).toInstant().toEpochMilli()
                 val base = initial ?: TransactionEntity(
-                    source = raw?.let { sourceKey(ParserRegistry.sourceOf(it.packageName), it.packageName) } ?: Source.MANUAL.name,
+                    source = raw?.let { sourceKey(rawKind, it.packageName) } ?: MANUAL_SOURCE,
                     kind = kind, amountMinor = 0, currency = currency, merchantRaw = null, merchantKey = null,
                     cardMask = null, occurredAt = at, categoryId = null,
                 )

@@ -71,7 +71,10 @@ fun UnparsedScreen(vm: WalletViewModel) {
     }
 
     resolving?.let { raw ->
-        TxEditor(initial = null, raw = raw, categories = categories, onDismiss = { resolving = null }) {
+        TxEditor(
+            initial = null, raw = raw, categories = categories, onDismiss = { resolving = null },
+            rawKind = sources.firstOrNull { it.packageName == raw.packageName }?.kind ?: com.badrabbit.smartwallet.domain.SourceKind.BANK,
+        ) {
             vm.saveTransaction(it, resolvesRawId = raw.id); resolving = null
         }
     }

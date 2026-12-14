@@ -4,7 +4,6 @@ import android.app.Application
 import com.badrabbit.smartwallet.data.AppDatabase
 import com.badrabbit.smartwallet.data.Repository
 import com.badrabbit.smartwallet.data.Settings
-import com.badrabbit.smartwallet.parse.ParserRegistry
 import com.badrabbit.smartwallet.pipeline.Pipeline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +18,7 @@ open class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings by lazy { Settings(this) }
     val database by lazy { openDatabase() }
-    val pipeline by lazy { Pipeline(database, ParserRegistry.default(), settings::isWhitelisted) }
+    val pipeline by lazy { Pipeline(database, settings::kindOf) }
     val repository by lazy { Repository(database, settings, pipeline) }
 
     /** В тестах подменяется на базу в памяти: SQLCipher там не загрузить. */

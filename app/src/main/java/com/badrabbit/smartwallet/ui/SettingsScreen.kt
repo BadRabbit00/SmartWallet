@@ -25,7 +25,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.badrabbit.smartwallet.data.Settings
+import com.badrabbit.smartwallet.data.SourceConfig
+import com.badrabbit.smartwallet.domain.SourceKind
 import com.badrabbit.smartwallet.pipeline.ALMATY
 import com.badrabbit.smartwallet.service.Discovery
 import java.time.LocalDate
@@ -53,6 +54,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     val discovering = discoveryUntil > service.now
     var retention by remember(state.rawRetentionDays) { mutableStateOf(state.rawRetentionDays.toString()) }
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
+    var editSource by remember { mutableStateOf<SourceConfig?>(null) }
     val today = remember { LocalDate.now(ALMATY) }
 
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportCsv) }
@@ -92,14 +94,19 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         item {
             Column {
                 SegHeader("Источники", count = sources.count { it.enabled }.toString(), aside = "белый список")
-                SegList(sources) { s ->
-                    Label(s.label, s.packageName)
-                    if (Settings.DEFAULT_SOURCES.none { it.packageName == s.packageName }) {
-                        EvaIconButton("delete", "Убрать из списка", { vm.settings.removeSource(s.packageName) }, quiet = false)
+                if (sources.isEmpty()) EmptyRow("Источников нет. Добавь приложение через поиск ниже.")
+                SegList(sources, onClick = { editSource = it }) { s ->
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.packageName, style = EvaType.Xs, color = Eva.Fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            EvaTag(s.kind.title)
+                            s.channelPrefix?.let { EvaTag("канал: $it") }
+                        }
                     }
                     EvaToggle(s.enabled, { vm.settings.setSourceEnabled(s.packageName, it) })
                 }
-                Note("Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
+                Note("Нажми на источник, чтобы изменить вид разбора, канал или удалить его. Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
             }
         }
 
@@ -121,7 +128,8 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                                     Text(listOfNotNull(n.title, n.text).joinToString(" · "), style = EvaType.S, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     n.channelId?.let { Text("канал: $it", style = EvaType.Xs, color = Eva.Fg3) }
                                 }
-                                if (known) EvaTag("в списке") else EvaButton("Добавить", { vm.settings.addSource(n.packageName, n.packageName.substringAfterLast('.')) })
+                                if (known) EvaTag("в списке")
+                                else EvaButton("Добавить", { editSource = SourceConfig(n.packageName, n.packageName.substringAfterLast('.'), true) })
                             }
                         }
                     }
@@ -201,6 +209,15 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         }
     }
 
+    editSource?.let { src ->
+        SourceDialog(
+            src, isNew = sources.none { it.packageName == src.packageName },
+            onDismiss = { editSource = null },
+            onSave = { vm.settings.saveSource(it); editSource = null },
+            onDelete = { vm.settings.removeSource(src.packageName); editSource = null },
+        )
+    }
+
     confirmReparse?.let { days ->
         EvaConfirm(
             "Перепарсить ${if (days == 0) "все уведомления" else "за $days дней"}?",
@@ -212,6 +229,44 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                 confirmReparse = null
             },
             onDismiss = { confirmReparse = null },
+        )
+    }
+}
+
+/** Источник: название, вид разбора и необязательный фильтр канала. Удалить можно любой. */
+@Composable
+private fun SourceDialog(initial: SourceConfig, isNew: Boolean, onDismiss: () -> Unit, onSave: (SourceConfig) -> Unit, onDelete: () -> Unit) {
+    var label by remember { mutableStateOf(initial.label) }
+    var kind by remember { mutableStateOf(initial.kind) }
+    var channel by remember { mutableStateOf(initial.channelPrefix.orEmpty()) }
+
+    EvaDialog(
+        if (isNew) "Новый источник" else "Источник",
+        onDismiss,
+        actions = {
+            if (!isNew) EvaButton("Удалить", onDelete, kind = Btn.Text, icon = "delete")
+            EvaButton("Отмена", onDismiss, kind = Btn.Text)
+            EvaButton("Сохранить", enabled = label.isNotBlank(), kind = Btn.Pri, onClick = {
+                onSave(initial.copy(label = label.trim(), kind = kind, channelPrefix = channel.trim().ifEmpty { null }))
+            })
+        },
+    ) {
+        Text(initial.packageName, style = EvaType.Xs, color = Eva.Fg3)
+        EvaField("Название", label, { label = it })
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Как читать уведомления", style = EvaType.S, color = Eva.Fg2)
+            EvaTabs(SourceKind.entries, kind, { it.title }) { kind = it }
+            Text(
+                when (kind) {
+                    SourceKind.BANK -> "Тип операции, сумма и магазин ищутся в тексте по словам: «Покупка», «Перевод», «Возврат»."
+                    SourceKind.WALLET -> "Заголовок — магазин, текст начинается с суммы. Так пишет Google Wallet."
+                },
+                style = EvaType.Xs, color = Eva.Fg3,
+            )
+        }
+        EvaField(
+            "Канал уведомлений", channel, { channel = it },
+            hint = "Необязательно. Если указать начало имени канала, остальные уведомления этого приложения не сохраняются. Имя канала видно в поиске приложений.",
         )
     }
 }

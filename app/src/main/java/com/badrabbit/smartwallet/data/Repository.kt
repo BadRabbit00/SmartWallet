@@ -4,7 +4,7 @@ import androidx.room.withTransaction
 import com.badrabbit.smartwallet.domain.MatchType
 import com.badrabbit.smartwallet.domain.MerchantNormalizer
 import com.badrabbit.smartwallet.domain.ParseStatus
-import com.badrabbit.smartwallet.domain.Source
+import com.badrabbit.smartwallet.domain.MANUAL_SOURCE
 import com.badrabbit.smartwallet.pipeline.Categorizer
 import com.badrabbit.smartwallet.pipeline.Export
 import com.badrabbit.smartwallet.pipeline.Pipeline
@@ -50,8 +50,8 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
                 withCategory.copy(
                     isManual = isManual,
                     userEdited = true,
-                    source = if (isManual) Source.MANUAL.name else withCategory.source,
-                    mergedSources = listOf(if (isManual) Source.MANUAL.name else withCategory.source),
+                    source = if (isManual) MANUAL_SOURCE else withCategory.source,
+                    mergedSources = listOf(if (isManual) MANUAL_SOURCE else withCategory.source),
                     rawIds = listOfNotNull(resolvesRawId),
                 ),
             )

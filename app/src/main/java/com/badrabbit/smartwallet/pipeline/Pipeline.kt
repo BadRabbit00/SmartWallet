@@ -9,7 +9,8 @@ import com.badrabbit.smartwallet.domain.ParseResult
 import com.badrabbit.smartwallet.domain.ParseStatus
 import com.badrabbit.smartwallet.domain.RawNotification
 import com.badrabbit.smartwallet.domain.sourceKey
-import com.badrabbit.smartwallet.parse.ParserRegistry
+import com.badrabbit.smartwallet.domain.SourceKind
+import com.badrabbit.smartwallet.parse.Parsers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
@@ -22,16 +23,18 @@ enum class IngestOutcome { NOT_WHITELISTED, DUPLICATE, PARSED, MERGED, IGNORED, 
  */
 class Pipeline(
     private val db: AppDatabase,
-    private val parsers: ParserRegistry,
-    /** Белый список пакетов. Всё, что не прошло, отбрасывается и нигде не хранится. */
-    private val isWhitelisted: (String) -> Boolean,
+    /**
+     * Белый список из настроек: вид источника по пакету и каналу, null — источник не подключён.
+     * Всё, что не прошло, отбрасывается и нигде не хранится.
+     */
+    private val kindOf: (packageName: String, channelId: String?) -> SourceKind?,
 ) {
     private val mutex = Mutex()
     private val rawDao = db.rawDao()
     private val txDao = db.transactionDao()
 
     suspend fun ingest(n: RawNotification): IngestOutcome {
-        if (!isWhitelisted(n.packageName)) return IngestOutcome.NOT_WHITELISTED
+        if (kindOf(n.packageName, n.channelId) == null) return IngestOutcome.NOT_WHITELISTED
         return mutex.withLock {
             db.withTransaction {
                 if (isRepeat(n)) return@withTransaction IngestOutcome.DUPLICATE
@@ -61,11 +64,12 @@ class Pipeline(
     /** Разбор одного сырого уведомления и запись результата. Вызывать внутри транзакции БД. */
     private suspend fun process(raw: RawNotificationEntity): IngestOutcome {
         val n = raw.toDomain()
-        val parser = parsers.find(n)
-        if (parser == null) {
-            rawDao.setStatus(raw.id, ParseStatus.IGNORED, 0, "нет парсера для пакета")
+        val kind = kindOf(n.packageName, n.channelId)
+        if (kind == null) {
+            rawDao.setStatus(raw.id, ParseStatus.IGNORED, 0, "источник отключён или удалён")
             return IngestOutcome.IGNORED
         }
+        val parser = Parsers.forKind(kind)
         val result = runCatching { parser.parse(n) }
             .getOrElse { ParseResult.Failed("ошибка парсера: ${it.javaClass.simpleName}") }
 
@@ -80,7 +84,7 @@ class Pipeline(
             }
             is ParseResult.Parsed -> {
                 val tx = result.tx
-                val key = sourceKey(parser.source, n.packageName)
+                val key = sourceKey(kind, n.packageName)
                 val new = TransactionEntity(
                     rawIds = listOf(raw.id),
                     source = key,

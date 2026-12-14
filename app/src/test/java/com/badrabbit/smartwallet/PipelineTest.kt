@@ -8,7 +8,6 @@ import com.badrabbit.smartwallet.data.MerchantRuleEntity
 import com.badrabbit.smartwallet.domain.MatchType
 import com.badrabbit.smartwallet.domain.ParseStatus
 import com.badrabbit.smartwallet.domain.TxKind
-import com.badrabbit.smartwallet.parse.ParserRegistry
 import com.badrabbit.smartwallet.pipeline.IngestOutcome
 import com.badrabbit.smartwallet.pipeline.Pipeline
 import kotlinx.coroutines.flow.first
@@ -34,7 +33,7 @@ class PipelineTest {
     @Before fun setUp() {
         db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java)
             .allowMainThreadQueries().build()
-        pipeline = Pipeline(db, ParserRegistry.default()) { it in whitelist }
+        pipeline = Pipeline(db) { pkg, channel -> if (pkg in whitelist) testKindOf(pkg, channel) else null }
     }
 
     @After fun tearDown() = db.close()
@@ -66,7 +65,7 @@ class PipelineTest {
         val outcome = pipeline.ingest(raw(KASPI, "Kaspi Gold", "Покупка 2 450 ₸. MAGNUM CASH&CARRY ALMATY KZ", at = t0 + 40_000, key = "k1"))
         assertEquals(IngestOutcome.MERGED, outcome)
         val tx = txs().single()
-        assertEquals("KASPI", tx.source)
+        assertEquals("BANK:$KASPI", tx.source)
         assertEquals("MAGNUM CASH&CARRY", tx.merchantKey)
         assertEquals("1234", tx.cardMask)
         assertEquals(t0, tx.occurredAt)
@@ -120,7 +119,7 @@ class PipelineTest {
         val again = after.first { it.rawIds.size == 2 }
         assertEquals(cat, again.categoryId)
         assertEquals("закупка", again.note)
-        assertEquals("KASPI", again.source)
+        assertEquals("BANK:$KASPI", again.source)
         assertEquals(TxKind.PURCHASE, after.first { it.rawIds.size == 1 }.kind)
     }
 

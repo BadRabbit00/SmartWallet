@@ -6,8 +6,8 @@ import com.badrabbit.smartwallet.domain.RawNotification
 import com.badrabbit.smartwallet.domain.TxKind
 
 /**
- * Общий разбор банковских пушей по ключевым словам (рус/каз/англ).
- * Используется парсером Kaspi и парсером «прочих банков».
+ * Общий разбор банковских пушей (рус/каз/англ): сначала схема «Тип: сумма …», затем слова-признаки.
+ * Один на все банки — привязки к конкретным приложениям нет.
  *
  * Правила сверены с опубликованными образцами пушей Halyk, Freedom, Jusan, Forte и БЦК
  * (источники — в README), но не с пушами владельца: после этапа 0 их нужно перепроверить.
@@ -94,12 +94,49 @@ internal object BankText {
         return t.take(80)
     }
 
+    // Схема «Тип: сумма [магазин или человек] Доступно: остаток» — так пишут Kaspi и Forte.
+    // Слово-тип с заглавной буквы: «Вы получили перевод: …» сюда попадать не должно.
+    private val structured = Regex("(Покупка|Перевод|Пополнение|Толықтыру|Поступление|Снятие|Комиссия|Оплата|Возврат суммы|Частичный возврат|Отмена покупк[аи]|Внесено|Попытка оплаты)\\s*:\\s*[-−+]?\\s*")
+    private val noise = rx("напоминаем|квитанция оплачена|покажите qr|начислено\\s*:|перевод поступил|погашен|сч[её]т полностью оплачен")
+    private val structuredStop = rx("доступно|остаток|баланс|карт\\p{L}*\\s*[*•]|комиссия\\s*:|лимит\\s*:|:\\s|\\(")
+    private val notPerson = rx("^(?:в|с|со|на|через)\\s|банкомат|терминал|\\bбанк|atm")
+
+    /** Разбор по схеме «Тип: сумма …». Возвращает null, если текст в неё не укладывается. */
+    private fun parseStructured(n: RawNotification): ParseResult? {
+        val text = n.body.replace(Regex("\\s+"), " ").trim()
+        val m = structured.find(text) ?: return null
+        val rest = text.substring(m.range.last + 1)
+        val amount = AmountParser.findAll(rest).firstOrNull()?.takeIf { it.range.first == 0 }
+            ?: return ParseResult.Failed("после «${m.groupValues[1]}:» нет суммы")
+        if (amount.money.minor <= 0) return ParseResult.Ignored("нулевая сумма")
+        val tail = rest.substring(amount.range.last + 1).trim()
+        val who = (structuredStop.find(tail)?.let { tail.substring(0, it.range.first) } ?: tail)
+            .trim().trim(',', '.', ';', '"').trim().ifEmpty { null }?.take(80)
+
+        val word = m.groupValues[1].lowercase()
+        val kind = when {
+            word.startsWith("попытка") -> TxKind.DECLINED
+            word.startsWith("покупка") -> TxKind.PURCHASE
+            word.startsWith("перевод") -> TxKind.TRANSFER_OUT
+            word.contains("возврат") || word.startsWith("отмена") -> TxKind.REFUND
+            word.startsWith("комиссия") -> TxKind.FEE
+            word.startsWith("оплата") -> if (who?.contains("обслуживание", ignoreCase = true) == true) TxKind.FEE else TxKind.PURCHASE
+            // Снятие наличных и погашение кредитной линии — деньги остаются своими; наличные траты вносятся вручную.
+            word.startsWith("снятие") || word.startsWith("внесено") -> TxKind.OWN_TRANSFER
+            // «Пополнение: 40 000 ₸ Гүлнұр А.» — входящий перевод от человека; «В Терминале» — пополнение.
+            else -> if (who != null && !notPerson.containsMatchIn(who)) TxKind.TRANSFER_IN else TxKind.TOPUP
+        }
+        return ParseResult.Parsed(ParsedTx(kind, amount.money.minor, amount.money.currency, who, cardMask(text), n.postTime))
+    }
+
     /** Общий сценарий разбора банковского пуша. */
     fun parse(n: RawNotification): ParseResult {
         val text = listOfNotNull(n.title, n.body.ifEmpty { null }).joinToString(". ")
         if (text.isBlank()) return ParseResult.Ignored("пустое уведомление")
-        val body = n.body.ifEmpty { n.title.orEmpty() }
         if (otp.containsMatchIn(text)) return ParseResult.Ignored("код подтверждения")
+        parseStructured(n)?.let { return it }
+        if (noise.containsMatchIn(text)) return ParseResult.Ignored("служебное сообщение")
+        val body = n.body.ifEmpty { n.title.orEmpty() }
         val amount = operationAmount(body)
         // Freedom и Jusan пишут тип операции в заголовке, а в тексте — только «Списано»/«Пополнено».
         // Поэтому такие общие слова в тексте уступают заголовку.

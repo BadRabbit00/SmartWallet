@@ -9,7 +9,8 @@ import com.badrabbit.smartwallet.domain.ParseResult
 import com.badrabbit.smartwallet.domain.TxKind
 import com.badrabbit.smartwallet.parse.AmountParser
 import com.badrabbit.smartwallet.parse.Money
-import com.badrabbit.smartwallet.parse.ParserRegistry
+import com.badrabbit.smartwallet.domain.SourceKind
+import com.badrabbit.smartwallet.parse.Parsers
 import com.badrabbit.smartwallet.pipeline.Categorizer
 import com.badrabbit.smartwallet.pipeline.Deduplicator
 import com.badrabbit.smartwallet.pipeline.Export
@@ -88,14 +89,15 @@ class MerchantNormalizerTest {
 }
 
 class ParsersTest {
-    private val registry = ParserRegistry.default()
+    private fun parse(n: com.badrabbit.smartwallet.domain.RawNotification): ParseResult? =
+        testKindOf(n.packageName, n.channelId)?.let { Parsers.forKind(it).parse(n) }
 
     /** Все образцы пушей разбираются как ожидается. */
     @Test fun allSamplesParseAsExpected() {
         val errors = SAMPLES.mapNotNull { s ->
-            val n = raw(s.pkg, s.title, s.text, s.bigText, channel = s.channel)
-            val result = registry.find(n)!!.parse(n)
+            val result = parse(raw(s.pkg, s.title, s.text, s.bigText, channel = s.channel))
             val ok = when (val e = s.expect) {
+                Expect.Dropped -> result == null
                 Expect.Ignored -> result is ParseResult.Ignored
                 Expect.Failed -> result is ParseResult.Failed
                 is Expect.Tx -> result is ParseResult.Parsed && result.tx.let {
@@ -111,7 +113,14 @@ class ParsersTest {
     /** Время операции берётся из уведомления. */
     @Test fun occurredAtComesFromNotification() {
         val n = raw(KASPI, "Kaspi Gold", "Покупка 100 ₸. SHOP")
-        assertEquals(n.postTime, (registry.find(n)!!.parse(n) as ParseResult.Parsed).tx.occurredAt)
+        assertEquals(n.postTime, (parse(n) as ParseResult.Parsed).tx.occurredAt)
+    }
+
+    /** Один и тот же текст читается по-разному в зависимости от вида источника, а не от пакета. */
+    @Test fun parserIsChosenByKindNotPackage() {
+        val n = raw("any.app", "Magnum", "1 250 ₸ с карты Gold")
+        assertTrue(Parsers.forKind(SourceKind.WALLET).parse(n) is ParseResult.Parsed)
+        assertTrue(Parsers.forKind(SourceKind.BANK).parse(n) !is ParseResult.Parsed)
     }
 }
 
@@ -143,44 +152,44 @@ class DeduplicatorTest {
 
     /** Банк и wallet склеиваются, поля от банка, время раннее. */
     @Test fun bankAndWalletMergeBankFieldsEarliestTime() {
-        val wallet = tx("GOOGLE_WALLET", 1_000_000, "Magnum", "1234", id = 1)
-        val bank = tx("KASPI", 1_060_000, "MAGNUM CASH&CARRY", null, id = 0, raw = 2)
+        val wallet = tx("WALLET:w", 1_000_000, "Magnum", "1234", id = 1)
+        val bank = tx("BANK:k", 1_060_000, "MAGNUM CASH&CARRY", null, id = 0, raw = 2)
         val target = Deduplicator.findTarget(bank, listOf(wallet))
         assertNotNull(target)
         val merged = Deduplicator.merge(target!!, bank)
         assertEquals(1L, merged.id)
-        assertEquals("KASPI", merged.source)
+        assertEquals("BANK:k", merged.source)
         assertEquals("MAGNUM CASH&CARRY", merged.merchantRaw)
         assertEquals("1234", merged.cardMask) // у банка маски нет — берём от Wallet
         assertEquals(1_000_000L, merged.occurredAt)
         assertEquals(listOf(1L, 2L), merged.rawIds)
-        assertEquals(listOf("GOOGLE_WALLET", "KASPI"), merged.mergedSources)
+        assertEquals(listOf("WALLET:w", "BANK:k"), merged.mergedSources)
     }
 
     /** Wallet после банка не затирает поля банка. */
     @Test fun walletAfterBankKeepsBankFields() {
-        val bank = tx("KASPI", 1_000_000, "MAGNUM CASH&CARRY", null, id = 1)
-        val wallet = tx("GOOGLE_WALLET", 1_030_000, "Magnum", "1234", raw = 2)
+        val bank = tx("BANK:k", 1_000_000, "MAGNUM CASH&CARRY", null, id = 1)
+        val wallet = tx("WALLET:w", 1_030_000, "Magnum", "1234", raw = 2)
         val merged = Deduplicator.merge(Deduplicator.findTarget(wallet, listOf(bank))!!, wallet)
-        assertEquals("KASPI", merged.source)
+        assertEquals("BANK:k", merged.source)
         assertEquals("MAGNUM CASH&CARRY", merged.merchantRaw)
         assertEquals("1234", merged.cardMask)
     }
 
     /** Один источник, другое окно, другая сумма - не склеиваются. */
     @Test fun sameSourceOrOutOfWindowOrOtherAmountDoNotMerge() {
-        val bank = tx("KASPI", 1_000_000, id = 1)
-        assertNull(Deduplicator.findTarget(tx("KASPI", 1_010_000), listOf(bank)))
-        assertNull(Deduplicator.findTarget(tx("GOOGLE_WALLET", 1_000_000 + Deduplicator.WINDOW_MS + 1), listOf(bank)))
-        assertNull(Deduplicator.findTarget(tx("GOOGLE_WALLET", 1_000_000).copy(amountMinor = 1), listOf(bank)))
-        assertNull(Deduplicator.findTarget(tx("GOOGLE_WALLET", 1_000_000).copy(kind = TxKind.REFUND), listOf(bank)))
-        assertNotNull(Deduplicator.findTarget(tx("GOOGLE_WALLET", 1_000_000 + Deduplicator.WINDOW_MS), listOf(bank)))
+        val bank = tx("BANK:k", 1_000_000, id = 1)
+        assertNull(Deduplicator.findTarget(tx("BANK:k", 1_010_000), listOf(bank)))
+        assertNull(Deduplicator.findTarget(tx("WALLET:w", 1_000_000 + Deduplicator.WINDOW_MS + 1), listOf(bank)))
+        assertNull(Deduplicator.findTarget(tx("WALLET:w", 1_000_000).copy(amountMinor = 1), listOf(bank)))
+        assertNull(Deduplicator.findTarget(tx("WALLET:w", 1_000_000).copy(kind = TxKind.REFUND), listOf(bank)))
+        assertNotNull(Deduplicator.findTarget(tx("WALLET:w", 1_000_000 + Deduplicator.WINDOW_MS), listOf(bank)))
     }
 
     /** Третий пуш того же источника не цепляется к уже склеенной. */
     @Test fun thirdPushOfSameSourceDoesNotAttach() {
-        val merged = tx("KASPI", 1_000_000, id = 1).copy(mergedSources = listOf("GOOGLE_WALLET", "KASPI"))
-        assertNull(Deduplicator.findTarget(tx("GOOGLE_WALLET", 1_010_000), listOf(merged)))
+        val merged = tx("BANK:k", 1_000_000, id = 1).copy(mergedSources = listOf("WALLET:w", "BANK:k"))
+        assertNull(Deduplicator.findTarget(tx("WALLET:w", 1_010_000), listOf(merged)))
     }
 }
 
@@ -189,7 +198,7 @@ class SummaryTest {
     private val transfers = CategoryEntity(2, "Переводы", "sync_alt", 0, countsAsSpending = false)
 
     private fun row(kind: TxKind, amount: Long, cat: CategoryEntity? = null, merchant: String? = "SHOP", card: String? = "1234", cur: String = "KZT") =
-        TxRow(TransactionEntity(0, emptyList(), "KASPI", listOf("KASPI"), kind, amount, cur, merchant, merchant, card, 0, cat?.id), cat)
+        TxRow(TransactionEntity(0, emptyList(), "BANK:k", listOf("BANK:k"), kind, amount, cur, merchant, merchant, card, 0, cat?.id), cat)
 
     /** Что считается тратой. */
     @Test fun whatCountsAsSpending() {
@@ -249,12 +258,12 @@ class ExportTest {
     /** Csv экранируется, сумма без double. */
     @Test fun csvIsEscapedAmountWithoutDouble() {
         val cat = CategoryEntity(1, "Кафе, рестораны", "restaurant", 0)
-        val tx = TransactionEntity(7, listOf(1), "KASPI", listOf("GOOGLE_WALLET", "KASPI"), TxKind.PURCHASE, 125_050, "KZT",
+        val tx = TransactionEntity(7, listOf(1), "BANK:k", listOf("WALLET:w", "BANK:k"), TxKind.PURCHASE, 125_050, "KZT",
             "Кафе \"У дома\"", "КАФЕ У ДОМА", "1234", 1_765_700_000_000, 1, note = "обед")
         val out = StringWriter().also { Export.writeTransactionsCsv(listOf(TxRow(tx, cat)), it) }.toString()
         val line = out.lines()[1]
         assertTrue(line, line.startsWith("7,2025-12-14 "))
-        assertTrue(line, line.contains(",purchase,1250.50,KZT,\"Кафе \"\"У дома\"\"\",КАФЕ У ДОМА,1234,\"Кафе, рестораны\",GOOGLE_WALLET+KASPI,0,обед"))
+        assertTrue(line, line.contains(",purchase,1250.50,KZT,\"Кафе \"\"У дома\"\"\",КАФЕ У ДОМА,1234,\"Кафе, рестораны\",WALLET:w+BANK:k,0,обед"))
         assertEquals("-0.05", Export.plainAmount(-5))
     }
 }

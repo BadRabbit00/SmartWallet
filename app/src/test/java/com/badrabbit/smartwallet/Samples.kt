@@ -2,7 +2,8 @@ package com.badrabbit.smartwallet
 
 import com.badrabbit.smartwallet.domain.RawNotification
 import com.badrabbit.smartwallet.domain.TxKind
-import com.badrabbit.smartwallet.parse.ParserRegistry
+import com.badrabbit.smartwallet.data.Settings
+import com.badrabbit.smartwallet.domain.SourceKind
 import java.time.Instant
 
 /**
@@ -33,12 +34,25 @@ sealed interface Expect {
     ) : Expect
 
     data object Ignored : Expect
+
+    /** Отброшено фильтром канала ещё до сохранения. */
+    data object Dropped : Expect
     data object Failed : Expect
 }
 
-const val WALLET = ParserRegistry.WALLET_PACKAGE
-const val GMS = ParserRegistry.GMS_PACKAGE
-const val KASPI = ParserRegistry.KASPI_PACKAGE
+const val WALLET = "com.google.android.apps.walletnfcrel"
+const val GMS = "com.google.android.gms"
+const val KASPI = "kz.kaspi.mobile"
+
+/**
+ * Белый список как в приложении сразу после установки плюс «другой банк», добавленный вручную.
+ * Тесты идут через тот же отбор по пакету и каналу, что и сервис.
+ */
+fun testKindOf(packageName: String, channelId: String?): SourceKind? {
+    if (packageName == OTHER) return SourceKind.BANK
+    val s = Settings.STARTER_SOURCES.firstOrNull { it.packageName == packageName } ?: return null
+    return s.kind.takeIf { s.channelPrefix == null || channelId?.startsWith(s.channelPrefix!!) == true }
+}
 const val OTHER = "kz.example.bank"
 const val PURCHASES = "tapandpay.transactions.low"
 
@@ -64,12 +78,12 @@ val SAMPLES = listOf(
     wallet("wallet de", "LS miro Passage Sihlqu", "CHF\u00A05.50 mit Platin MasterCard", Expect.Tx(TxKind.PURCHASE, 550, "CHF", "LS miro Passage Sihlqu")),
     // --- Google Wallet: синтетические ---
     wallet("wallet kzt", "Magnum Cash&Carry", "1 250,00 ₸ с карты Visa •••• 1234", Expect.Tx(TxKind.PURCHASE, 125_000, merchant = "Magnum Cash&Carry", card = "1234")),
-    wallet("wallet без суммы", "Google Wallet", "Карта готова к оплате", Expect.Ignored, channel = "tapandpay.other"),
-    wallet("wallet акция с суммой", "Бонус", "Получите 500 ₸ за первую оплату", Expect.Ignored, channel = "tapandpay.promo"),
+    wallet("wallet чужой канал", "Google Wallet", "Карта готова к оплате", Expect.Dropped, channel = "tapandpay.other"),
+    wallet("wallet акция чужой канал", "Бонус", "500 ₸ за первую оплату", Expect.Dropped, channel = "tapandpay.promo"),
+    wallet("wallet не с суммы", "Google Wallet", "Получите 500 ₸ за первую оплату", Expect.Ignored),
     Sample("gms канал покупок", GMS, "Yandex Go", "2 300 ₸ с карты Kaspi Gold", Expect.Tx(TxKind.PURCHASE, 230_000, merchant = "Yandex Go"), channel = PURCHASES),
-    Sample("gms оплата с маской", GMS, "Yandex Go", "2 300 ₸ • Visa •••• 1234", Expect.Tx(TxKind.PURCHASE, 230_000, merchant = "Yandex Go", card = "1234")),
-    Sample("gms не оплата", GMS, "Вход в аккаунт", "Новый вход на устройстве Pixel", Expect.Ignored),
-    Sample("gms сумма без карты", GMS, "Google Play", "Подписка продлена: 1 990 ₸", Expect.Ignored),
+    Sample("gms не оплата", GMS, "Вход в аккаунт", "Новый вход на устройстве Pixel", Expect.Dropped),
+    Sample("gms сумма в чужом канале", GMS, "Google Play", "1 990 ₸ за подписку", Expect.Dropped),
 
     // --- Kaspi: опубликованные образцы ---
     kaspi("kaspi покупка", "Покупка: 19 500 ₸ ASTYKZHAN-KOSTANAY LTD Доступно: 110 995,66 ₸", Expect.Tx(TxKind.PURCHASE, 1_950_000, merchant = "ASTYKZHAN-KOSTANAY LTD")),
