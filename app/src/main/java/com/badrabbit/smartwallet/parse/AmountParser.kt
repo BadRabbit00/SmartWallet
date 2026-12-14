@@ -7,7 +7,8 @@ data class AmountMatch(val money: Money, val range: IntRange)
 
 /**
  * Достаёт из текста суммы с валютой.
- * Понимает пробелы-разделители тысяч (в т.ч. неразрывные), запятую/точку и символы ₸ / KZT / USD и др.
+ * Понимает пробелы-разделители тысяч (в т.ч. неразрывные), запятую/точку, валюту до и после числа:
+ * символ (₸, $), код (KZT, CHF) или слово («т», «тг», «грн»).
  */
 object AmountParser {
     private const val SPACE = "[ \\u00A0\\u202F\\u2009'’]"
@@ -15,8 +16,10 @@ object AmountParser {
         "\\d{1,3}(?:$SPACE\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)" +
             "|\\d+(?:[.,]\\d{3})+(?:[.,]\\d{1,2})?(?!\\d)" +
             "|\\d+(?:[.,]\\d{1,2})?(?!\\d)"
-    private const val CUR_PRE = "₸|\\$|€|₽|KZT|USD|EUR|RUB"
-    private const val CUR_POST = "₸|\\$|€|₽|(?:KZT|USD|EUR|RUB|тенге|тңг|тг|руб)(?![\\p{L}\\d])\\.?"
+    /** Коды валют, которые встречаются в пушах: свои и частые в поездках и подписках. */
+    private const val ISO = "KZT|USD|EUR|RUB|UAH|GBP|CHF|CNY|TRY|AED|KGS|UZS|GEL|THB|VND|MDL|CLP|PLN|JPY|KRW"
+    private const val CUR_PRE = "₸|\\$|€|₽|£|(?:$ISO)(?![\\p{L}])"
+    private const val CUR_POST = "₸|\\$|€|₽|£|(?:$ISO|тенге|тңг|тг|т|руб|грн)(?![\\p{L}\\d])\\.?"
 
     private val pattern = Regex(
         "(?<![\\d.,])(?:($CUR_PRE)$SPACE?)?($NUM)(?:$SPACE?($CUR_POST))?",
@@ -44,12 +47,14 @@ object AmountParser {
         return whole.toLong() * 100 + fraction.toLong()
     }
 
-    private fun normalizeCurrency(raw: String): String? = when (raw.lowercase().trimEnd('.')) {
+    private fun normalizeCurrency(raw: String): String? = when (val c = raw.lowercase().trimEnd('.')) {
         "" -> null
-        "₸", "kzt", "тенге", "тңг", "тг" -> "KZT"
-        "$", "usd" -> "USD"
-        "€", "eur" -> "EUR"
-        "₽", "rub", "руб" -> "RUB"
-        else -> null
+        "₸", "тенге", "тңг", "тг", "т" -> "KZT"
+        "$" -> "USD"
+        "€" -> "EUR"
+        "₽", "руб" -> "RUB"
+        "£" -> "GBP"
+        "грн" -> "UAH"
+        else -> c.uppercase().takeIf { it.length == 3 && it.all { ch -> ch in 'A'..'Z' } }
     }
 }

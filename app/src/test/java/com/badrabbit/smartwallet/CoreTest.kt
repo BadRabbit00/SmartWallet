@@ -93,7 +93,7 @@ class ParsersTest {
     /** Все образцы пушей разбираются как ожидается. */
     @Test fun allSamplesParseAsExpected() {
         val errors = SAMPLES.mapNotNull { s ->
-            val n = raw(s.pkg, s.title, s.text, s.bigText)
+            val n = raw(s.pkg, s.title, s.text, s.bigText, channel = s.channel)
             val result = registry.find(n)!!.parse(n)
             val ok = when (val e = s.expect) {
                 Expect.Ignored -> result is ParseResult.Ignored

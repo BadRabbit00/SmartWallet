@@ -9,31 +9,34 @@ import com.badrabbit.smartwallet.domain.TxKind
  * Общий разбор банковских пушей по ключевым словам (рус/каз/англ).
  * Используется парсером Kaspi и парсером «прочих банков».
  *
- * ВАЖНО: правила составлены по типичным формулировкам, а не по реальным образцам.
- * После этапа 0 (сбор образцов логгером) их нужно сверить и поправить — см. README.
+ * Правила сверены с опубликованными образцами пушей Halyk, Freedom, Jusan, Forte и БЦК
+ * (источники — в README), но не с пушами владельца: после этапа 0 их нужно перепроверить.
  */
 internal object BankText {
     private fun rx(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
-    private val declined = rx("отклон|отказ|недостаточно средств|не удалось|не прошл|declined|insufficient|қабылданбады|жеткіліксіз")
+    private val declined = rx("отклон|otklon|отказ|недостаточно средств|не удалось|не прошл|превышен лимит|declined|insufficient|қабылданбады|жеткіліксіз")
     private val ownTransfer = rx("между своими|на свой сч[её]т|со своего сч[её]та|с депозита|на депозит|own account|өз шот")
     private val advert = rx("скидк|акци[яи]|розыгрыш|выиграй|успей|предложени|одобрен|оформи|спецпредлож|распродаж|жеңілдік|sale\\b")
-    private val login = rx("код|парол|вход в|sms|подтвержд|никому не сообщайте|code\\b")
+    private val login = rx("код|парол|вход в|sms|подтвержд|никому не|code\\b")
+
+    private val otp = rx("никому не|код\\s*:\\s*\\d")
+    private val weak = rx("списан\\p{L}*|пополнен\\p{L}*")
 
     /** Ключевые слова типа операции. При равной позиции в тексте побеждает тот, что выше в списке. */
     private val kinds: List<Pair<TxKind, Regex>> = listOf(
-        TxKind.REFUND to rx("возврат|refund|қайтар"),
+        TxKind.REFUND to rx("возврат|возвращен|отмена (?:операции|покупк)|операция отменена|refund|қайтар"),
         TxKind.CASHBACK to rx("кэшбэк|кешбэк|кэшбек|cashback|бонус\\p{L}* начислен"),
         TxKind.FEE to rx("комисси|commission|\\bfee\\b"),
-        TxKind.TRANSFER_IN to rx("перевод от|поступлени|зачислен|вам перев|получен перевод|received|түсті"),
-        TxKind.TOPUP to rx("пополнени|top.?up|толтыр"),
-        TxKind.TRANSFER_OUT to rx("перевод|аударым|transfer|\\bsent\\b"),
-        TxKind.PURCHASE to rx("покупка|оплат|плат[её]ж|списани|сатып ал|төлем|purchase|payment|\\bpaid\\b"),
+        TxKind.TRANSFER_IN to rx("перевод от|поступлени|зачислен|вам перев|получен перевод|получили перевод|received|түсті"),
+        TxKind.TOPUP to rx("пополнен|top.?up|толтыр|толықтыр"),
+        TxKind.TRANSFER_OUT to rx("перевод|перевели|аударым|transfer|\\bsent\\b"),
+        TxKind.PURCHASE to rx("покупка|оплат|плат[её]ж|списан|сатып ал|төлем|purchase|payment|\\bpaid\\b"),
     )
 
-    private val balanceBefore = rx("(доступно|остаток|баланс|қолжетімді|қалдық|available|balance)\\s*:?\\s*$")
-    private val balanceWord = rx("доступно|остаток|баланс|қолжетімді|қалдық|available|balance")
-    private val cardMask = rx("(?:[•*·●x]{1,4}\\s?|карт\\p{L}*\\s+(?:№\\s?)?|card\\s+)(\\d{4})(?!\\d)")
+    private val balanceBefore = rx("(доступно|остаток|баланс|balans|кэшбэк|лимит|собственные|қолжетімді|қалдық|available|balance)\\s*:?\\s*$")
+    private val balanceWord = rx("доступно|остаток|баланс|balans|лимит\\s*:|қолжетімді|қалдық|available|balance")
+    private val cardMask = rx("(?:[•*·●x]{1,4}\\s?|\\d[*•]{2}|карт\\p{L}*\\s+(?:№\\s?|[*•]+)?|karta\\s+|card\\s+)(\\d{4})(?!\\d)")
     private val counterparty = rx("(?:получатель|отправитель|кому|от кого|алушы|жіберуші)\\s*:?\\s*|\\bот\\s+|\\bto\\s+|\\bfrom\\s+")
     private val leadIn = rx("^(?:[\\s.,:;—–-]|в\\s|на\\s(?:сумму\\s)?|at\\s|в магазине\\s)+")
 
@@ -69,7 +72,13 @@ internal object BankText {
         return cutTail(word.replace(rx("\\s(?:на сумму|на|for|сумма)\\s*:?\\s*$"), ""))
     }
 
-    private fun cutTail(s: String): String? {
+    /** «Покупка Minutka cooking» → «Minutka cooking»: магазин в заголовке после слова-типа. */
+    private fun merchantFromTitle(title: String): String? {
+        val end = kinds.mapNotNull { (_, re) -> re.find(title)?.range }.minByOrNull { it.first }?.last ?: return null
+        return cutTail(title.substring(end + 1).dropWhile { it.isLetter() }.replace(rx("^\\s*(?:через|по)\\s+\\S+\\s+QR"), ""))
+    }
+
+    internal fun cutTail(s: String): String? {
         var t = s.replace(leadIn, "")
         // «…, карта 1111, YANDEX.EDA»: упоминание карты перед магазином пропускаем.
         cardMask.find(t)?.takeIf { it.range.first == 0 }?.let { t = t.substring(it.range.last + 1).replace(leadIn, "") }
@@ -90,8 +99,12 @@ internal object BankText {
         val text = listOfNotNull(n.title, n.body.ifEmpty { null }).joinToString(". ")
         if (text.isBlank()) return ParseResult.Ignored("пустое уведомление")
         val body = n.body.ifEmpty { n.title.orEmpty() }
+        if (otp.containsMatchIn(text)) return ParseResult.Ignored("код подтверждения")
         val amount = operationAmount(body)
-        val kind = classify(body) ?: classify(text)
+        // Freedom и Jusan пишут тип операции в заголовке, а в тексте — только «Списано»/«Пополнено».
+        // Поэтому такие общие слова в тексте уступают заголовку.
+        val titleKind = n.title?.let(::classify)
+        val kind = classify(body.replace(weak, " ")) ?: titleKind ?: classify(body)
 
         if (amount == null) {
             return when {
@@ -111,7 +124,7 @@ internal object BankText {
                 kind = kind,
                 amountMinor = amount.money.minor,
                 currency = amount.money.currency,
-                merchantRaw = merchant(body, amount, kind),
+                merchantRaw = merchant(body, amount, kind) ?: titleKind?.let { merchantFromTitle(n.title!!) },
                 cardMask = cardMask(body),
                 occurredAt = n.postTime,
             ),
