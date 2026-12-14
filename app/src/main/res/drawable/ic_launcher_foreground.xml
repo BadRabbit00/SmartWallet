@@ -6,15 +6,15 @@
     android:viewportHeight="108">
     <!-- кошелёк -->
     <path
-        android:fillColor="#FFFFFF"
+        android:fillColor="#E57368"
         android:pathData="M34,40h36a6,6 0,0 1,6 6v22a6,6 0,0 1,-6 6H34a6,6 0,0 1,-6 -6V46a6,6 0,0 1,6 -6z" />
     <path
-        android:fillColor="#A5D6A7"
+        android:fillColor="#EC8A80"
         android:pathData="M36,34h28a4,4 0,0 1,4 4v2H32v-2a4,4 0,0 1,4 -4z" />
     <path
-        android:fillColor="#1B5E20"
+        android:fillColor="#410E0B"
         android:pathData="M62,52h14v10H62a5,5 0,0 1,0 -10z" />
     <path
-        android:fillColor="#FFFFFF"
+        android:fillColor="#E57368"
         android:pathData="M64,57m-2,0a2,2 0,1 1,4 0a2,2 0,1 1,-4 0" />
 </vector>

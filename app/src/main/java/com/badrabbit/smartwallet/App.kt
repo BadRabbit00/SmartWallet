@@ -15,12 +15,15 @@ import kotlinx.coroutines.launch
  * Ручная сборка зависимостей — без DI-фреймворка (спека §3, §12).
  * База открывается лениво: при первом обращении из сервиса или UI.
  */
-class App : Application() {
+open class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings by lazy { Settings(this) }
-    val database by lazy { AppDatabase.openEncrypted(this) }
+    val database by lazy { openDatabase() }
     val pipeline by lazy { Pipeline(database, ParserRegistry.default(), settings::isWhitelisted) }
     val repository by lazy { Repository(database, settings, pipeline) }
+
+    /** В тестах подменяется на базу в памяти: SQLCipher там не загрузить. */
+    protected open fun openDatabase(): AppDatabase = AppDatabase.openEncrypted(this)
 
     override fun onCreate() {
         super.onCreate()

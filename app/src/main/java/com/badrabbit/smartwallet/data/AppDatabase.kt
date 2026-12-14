@@ -42,7 +42,7 @@ val DEFAULT_CATEGORIES = listOf(
     CategoryEntity(name = "Связь", icon = "📱", color = 0xFF1565C0),
     CategoryEntity(name = "Здоровье", icon = "💊", color = 0xFFC62828),
     CategoryEntity(name = "Одежда", icon = "👕", color = 0xFFAD1457),
-    CategoryEntity(name = "Дом", icon = "🏠", color = 0xFF4E342E),
+    CategoryEntity(name = "Дом", icon = "🏠", color = 0xFF8D6E63),
     CategoryEntity(name = "Развлечения", icon = "🎬", color = 0xFF00838F),
     CategoryEntity(name = "Переводы", icon = "💸", color = 0xFF455A64),
     CategoryEntity(name = "Прочее", icon = "📦", color = 0xFF757575),

@@ -1,0 +1,75 @@
+package com.badrabbit.smartwallet.ui
+
+import android.app.Application
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.badrabbit.smartwallet.App
+import com.badrabbit.smartwallet.data.CategoryEntity
+import com.badrabbit.smartwallet.data.MerchantRuleEntity
+import com.badrabbit.smartwallet.data.TransactionEntity
+import com.badrabbit.smartwallet.pipeline.TxRow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class WalletViewModel(app: Application) : AndroidViewModel(app) {
+    private val repo = (app as App).repository
+    val settings = repo.settings
+
+    private fun <T> kotlinx.coroutines.flow.Flow<T>.state(initial: T): StateFlow<T> =
+        flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, initial)
+
+    val transactions = repo.transactions.state(emptyList())
+    val categories = repo.categories.state(emptyList())
+    val rules = repo.rules.state(emptyList())
+    val failedRaws = repo.failedRaws.state(emptyList())
+    val rawCount = repo.rawCount.state(0)
+
+    /** Короткое сообщение для показа внизу экрана. */
+    val message = MutableStateFlow<String?>(null)
+
+    private fun io(done: String? = null, block: suspend () -> String?) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { block() }
+                .onSuccess { message.value = it ?: done ?: message.value }
+                .onFailure { message.value = "Не получилось: ${it.message ?: it.javaClass.simpleName}" }
+        }
+    }
+
+    fun saveTransaction(tx: TransactionEntity, resolvesRawId: Long? = null) = io { repo.saveTransaction(tx, resolvesRawId); null }
+    fun deleteTransaction(tx: TransactionEntity) = io("Удалено") { repo.deleteTransaction(tx); null }
+    fun setCategory(txId: Long, categoryId: Long?) = io { repo.setCategory(txId, categoryId); null }
+
+    /** «Запомнить для всех покупок в X» и, по желанию, применить к прошлым. */
+    fun rememberMerchant(merchantKey: String, categoryId: Long, applyToPast: Boolean) = io {
+        repo.rememberMerchant(merchantKey, categoryId)
+        if (applyToPast) "Правило сохранено, обновлено покупок: ${repo.applyToPast(merchantKey, categoryId)}" else "Правило сохранено"
+    }
+
+    fun saveCategory(c: CategoryEntity) = io { repo.saveCategory(c); null }
+    fun deleteCategory(c: CategoryEntity) = io("Категория удалена") { repo.deleteCategory(c); null }
+    fun saveRule(r: MerchantRuleEntity) = io { repo.saveRule(r); null }
+    fun deleteRule(r: MerchantRuleEntity) = io { repo.deleteRule(r); null }
+    fun applyRules() = io { "Категория назначена: ${repo.applyRulesToUncategorized()}" }
+    fun dismissRaw(rawId: Long) = io { repo.dismissRaw(rawId); null }
+    fun reparse(from: Long, to: Long) = io { "Перепарсено уведомлений: ${repo.reparse(from, to)}" }
+    fun purgeRaw() = io { "Удалено старых уведомлений: ${repo.purgeOldRaw()}" }
+
+    fun exportCsv(uri: Uri) = export(uri, "Экспорт готов") { repo.exportCsv(it) }
+    fun exportRawSamples(uri: Uri) = export(uri, "Образцы сохранены") { repo.exportRawSamples(it) }
+
+    private fun export(uri: Uri, done: String, write: suspend (java.io.Writer) -> Unit) = io(done) {
+        val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+            ?: error("файл недоступен")
+        stream.bufferedWriter(Charsets.UTF_8).use { write(it) }
+        null
+    }
+
+    /** Категория транзакции по id — для диалогов. */
+    fun rowOf(txId: Long): TxRow? = transactions.value.firstOrNull { it.tx.id == txId }
+}
