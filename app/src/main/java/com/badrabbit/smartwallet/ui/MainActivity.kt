@@ -1,5 +1,6 @@
 package com.badrabbit.smartwallet.ui
 
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -206,6 +207,12 @@ private fun EvaNavBar(current: Tab, pending: Int, onSelect: (Tab) -> Unit) {
     }
 }
 
+/** Как экран уходит на задний план под меню «плюса»: размытие в dp и доля затемнения. */
+internal object AddMenuStyle {
+    var blur = 0
+    var dim = .4f
+}
+
 /**
  * Кнопка «плюс» и её меню. При нажатии плюс поворачивается в крестик, над ним по очереди
  * появляются маленькие круглые кнопки со значком и подписью рядом. Экран под меню плотно
@@ -307,7 +314,7 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
         },
         bottomBar = { EvaNavBar(tab, pending) { tab = it; showMoney = false } },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).then(if (addMenu && AddMenuStyle.blur > 0) Modifier.blur(AddMenuStyle.blur.dp) else Modifier)) {
             if (showMoney) MoneyScreen(vm) { showMoney = false }
             else when (tab) {
                 Tab.FEED -> FeedScreen(vm, service, onOpenAccess, onBattery) { showMoney = true }
@@ -316,7 +323,7 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
                 Tab.CATEGORIES -> CategoriesScreen(vm)
                 Tab.SETTINGS -> SettingsScreen(vm, service, lockAvailable, onOpenAccess, onBattery)
             }
-            if (addMenu) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .82f)).clickable { addMenu = false })
+            if (addMenu) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = AddMenuStyle.dim)).clickable { addMenu = false })
         }
     }
 
