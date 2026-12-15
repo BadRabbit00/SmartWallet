@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 4,
-    "identityHash": "adebf1afcf3a3a5604b2755f690cc8b0",
+    "identityHash": "a791dea62f2c6539ccb579549e3eb8e1",
     "entities": [
       {
         "tableName": "raw_notifications",
@@ -114,7 +114,7 @@
       },
       {
         "tableName": "transactions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `raw_ids` TEXT NOT NULL, `source` TEXT NOT NULL, `merged_sources` TEXT NOT NULL, `kind` TEXT NOT NULL, `amount_minor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `merchant_raw` TEXT, `merchant_key` TEXT, `card_mask` TEXT, `occurred_at` INTEGER NOT NULL, `category_id` INTEGER, `is_manual` INTEGER NOT NULL, `user_edited` INTEGER NOT NULL, `note` TEXT, `account_id` INTEGER, `to_account_id` INTEGER, `available_minor` INTEGER, FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `raw_ids` TEXT NOT NULL, `source` TEXT NOT NULL, `merged_sources` TEXT NOT NULL, `kind` TEXT NOT NULL, `amount_minor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `merchant_raw` TEXT, `merchant_key` TEXT, `card_mask` TEXT, `occurred_at` INTEGER NOT NULL, `category_id` INTEGER, `is_manual` INTEGER NOT NULL, `user_edited` INTEGER NOT NULL, `note` TEXT, `account_id` INTEGER, `to_account_id` INTEGER, `available_minor` INTEGER, `plan_id` INTEGER, FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
         "fields": [
           {
             "fieldPath": "id",
@@ -214,6 +214,11 @@
           {
             "fieldPath": "availableMinor",
             "columnName": "available_minor",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "planId",
+            "columnName": "plan_id",
             "affinity": "INTEGER"
           }
         ],
@@ -464,7 +469,7 @@
       },
       {
         "tableName": "plans",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, `amount_minor` INTEGER NOT NULL, `day_of_month` INTEGER, `due_day` INTEGER, `merchant_key` TEXT, `account_id` INTEGER, `done_day` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, `amount_minor` INTEGER NOT NULL, `day_of_month` INTEGER, `due_day` INTEGER, `merchant_key` TEXT, `account_id` INTEGER, `done_day` INTEGER, `variable` INTEGER NOT NULL DEFAULT 0, `max_minor` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -513,6 +518,18 @@
           {
             "fieldPath": "doneDay",
             "columnName": "done_day",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "variable",
+            "columnName": "variable",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "maxMinor",
+            "columnName": "max_minor",
             "affinity": "INTEGER"
           }
         ],
@@ -582,7 +599,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'adebf1afcf3a3a5604b2755f690cc8b0')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a791dea62f2c6539ccb579549e3eb8e1')"
     ]
   }
 }

@@ -81,6 +81,8 @@ data class TransactionEntity(
     @ColumnInfo(name = "to_account_id") val toAccountId: Long? = null,
     /** Остаток из уведомления банка сразу после операции — только для сверки. */
     @ColumnInfo(name = "available_minor") val availableMinor: Long? = null,
+    /** Обязательный платёж, в счёт которого прошла эта операция. Один платёж можно вносить частями. */
+    @ColumnInfo(name = "plan_id") val planId: Long? = null,
 )
 
 /** Счёт в банке или наличные. Остаток приложение считает само: начальная сумма плюс операции после неё. */
@@ -132,7 +134,16 @@ data class PlanEntity(
     @ColumnInfo(name = "account_id") val accountId: Long? = null,
     /** День, когда отметили вручную «оплачено» или «получено». */
     @ColumnInfo(name = "done_day") val doneDay: Long? = null,
-)
+    /**
+     * Сумма меняется от месяца к месяцу (коммуналка). Тогда [amountMinor] — нижний порог,
+     * [maxMinor] — верхний, если он известен.
+     */
+    @ColumnInfo(defaultValue = "0") val variable: Boolean = false,
+    @ColumnInfo(name = "max_minor") val maxMinor: Long? = null,
+) {
+    /** Сколько откладывать, пока не оплачено: верхний порог, а если его нет — нижний. */
+    val targetMinor: Long get() = if (variable) maxMinor ?: amountMinor else amountMinor
+}
 
 /** «Магазин → категория». */
 @Entity(

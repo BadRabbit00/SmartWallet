@@ -46,10 +46,13 @@ abstract class AppDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE transactions ADD COLUMN available_minor INTEGER")
                 }
             },
-            // Версия 4: карты и номер счёта.
+            // Версия 4: карты, номер счёта, оплата обязательного платежа частями и платежи с меняющейся суммой.
             object : androidx.room.migration.Migration(3, 4) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("ALTER TABLE accounts ADD COLUMN iban TEXT")
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN plan_id INTEGER")
+                    db.execSQL("ALTER TABLE plans ADD COLUMN variable INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("ALTER TABLE plans ADD COLUMN max_minor INTEGER")
                     db.execSQL("CREATE TABLE IF NOT EXISTS `cards` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `account_id` INTEGER NOT NULL, `name` TEXT NOT NULL, `mask` TEXT NOT NULL)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_cards_account_id` ON `cards` (`account_id`)")
                     db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_cards_mask` ON `cards` (`mask`)")

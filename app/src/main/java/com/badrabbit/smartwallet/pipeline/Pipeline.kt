@@ -52,9 +52,22 @@ class Pipeline(
     private val rawDao = db.rawDao()
     private val txDao = db.transactionDao()
 
-    suspend fun ingest(n: RawNotification): IngestOutcome {
-        if (kindOf(n.packageName, n.channelId) == null) return IngestOutcome.NOT_WHITELISTED
+    suspend fun ingest(n: RawNotification): IngestOutcome = ingestWithTx(n).first
+
+    /** То же, что [ingest], плюс id операции, которая записана или дополнена. */
+    suspend fun ingestWithTx(n: RawNotification): Pair<IngestOutcome, Long?> {
+        if (kindOf(n.packageName, n.channelId) == null) return IngestOutcome.NOT_WHITELISTED to null
         return mutex.withLock {
+            storedId = null
+            ingestLocked(n) to storedId
+        }
+    }
+
+    /** id операции из последнего разбора; читается и пишется только под [mutex]. */
+    private var storedId: Long? = null
+
+    private suspend fun ingestLocked(n: RawNotification): IngestOutcome = run {
+        run {
             db.withTransaction {
                 if (isRepeat(n)) return@withTransaction IngestOutcome.DUPLICATE
                 val entity = RawNotificationEntity(
@@ -216,9 +229,10 @@ class Pipeline(
                     val merged = Deduplicator.merge(target, new)
                     txDao.update(merged.copy(categoryId = merged.categoryId ?: Categorizer.categorize(merged.merchantKey, rules)))
                     seedOpening(merged)
+                    storedId = merged.id
                     IngestOutcome.MERGED
                 } else {
-                    txDao.insert(new.copy(categoryId = Categorizer.categorize(new.merchantKey, rules)))
+                    storedId = txDao.insert(new.copy(categoryId = Categorizer.categorize(new.merchantKey, rules)))
                     seedOpening(new)
                     IngestOutcome.PARSED
                 }

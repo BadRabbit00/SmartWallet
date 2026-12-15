@@ -67,14 +67,11 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     fun planFromTx(tx: TransactionEntity, type: com.badrabbit.smartwallet.domain.PlanType) = io(
         if (type.isIncome) "Зарплата добавлена в ожидаемые деньги" else "Добавлено в обязательные платежи",
     ) {
-        repo.savePlan(
-            com.badrabbit.smartwallet.data.PlanEntity(
-                type = type, name = tx.merchantRaw?.ifBlank { null } ?: type.title, amountMinor = tx.amountMinor,
-                dayOfMonth = com.badrabbit.smartwallet.ui.dayOf(tx.occurredAt).dayOfMonth, merchantKey = tx.merchantKey, accountId = tx.accountId,
-            ),
-        )
+        repo.planFromTx(tx, type)
         null
     }
+
+    fun setPurpose(txId: Long, planId: Long?) = io { repo.setPurpose(txId, planId); null }
 
     fun saveCategory(c: CategoryEntity) = io { repo.saveCategory(c); null }
     fun deleteCategory(c: CategoryEntity) = io("Категория удалена") { repo.deleteCategory(c); null }

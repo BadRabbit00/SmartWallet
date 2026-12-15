@@ -50,6 +50,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Окно поверх экрана со списком обязательных платежей: открывается из уведомления о переводе. -->
+        <activity
+            android:name=".ui.PurposeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.SmartWallet.Transparent" />
+
         <receiver android:name=".service.ReminderReceiver" android:exported="false" />
 
         <service

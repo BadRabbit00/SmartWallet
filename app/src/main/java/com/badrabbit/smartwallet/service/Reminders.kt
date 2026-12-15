@@ -50,7 +50,7 @@ object Reminders {
                 days == 0L -> "сегодня"
                 else -> "через $days дн, ${shortDate(date)}"
             }
-            add(Reminder("p:${p.plan.id}:${date.toEpochDay()}:$today", "Обязательный платёж: ${p.plan.name}", "${money(p.plan.amountMinor, "KZT")} — $whenText"))
+            add(Reminder("p:${p.plan.id}:${date.toEpochDay()}:$today", "Обязательный платёж: ${p.plan.name}", "${money(p.leftMinor, "KZT")} — $whenText"))
         }
     }
 
@@ -84,6 +84,41 @@ object Reminders {
         prefs.edit { putStringSet("shown", list.map { it.key }.toSet()) }
     }
 
+    /**
+     * После исходящего перевода спрашиваем, не обязательный ли это платёж. Кнопка «Да» открывает
+     * окно со списком платежей, «Нет» убирает вопрос. Не спрашиваем, если всё обязательное уже оплачено.
+     */
+    suspend fun askPurpose(app: App, txId: Long) {
+        if (!allowed(app)) return
+        val tx = app.repository.transaction(txId) ?: return
+        if (tx.kind != com.badrabbit.smartwallet.domain.TxKind.TRANSFER_OUT || tx.planId != null) return
+        if (app.repository.moneyNow().mandatory.none { it.open }) return
+        val id = com.badrabbit.smartwallet.ui.PurposeActivity.notificationId(txId)
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Напоминания", NotificationManager.IMPORTANCE_DEFAULT))
+        val pick = PendingIntent.getActivity(
+            app, id,
+            Intent(app, com.badrabbit.smartwallet.ui.PurposeActivity::class.java)
+                .putExtra(com.badrabbit.smartwallet.ui.PurposeActivity.EXTRA_TX, txId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val no = PendingIntent.getBroadcast(
+            app, id, Intent(app, ReminderReceiver::class.java).setAction(ReminderReceiver.DISMISS).putExtra(ReminderReceiver.EXTRA_ID, id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = "${money(tx.amountMinor, tx.currency)} — ${tx.merchantRaw ?: "перевод"}"
+        manager.notify(
+            id,
+            NotificationCompat.Builder(app, CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle("Это обязательный платёж?").setContentText(text)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setContentIntent(pick).setAutoCancel(true)
+                .addAction(0, "Да", pick).addAction(0, "Нет", no)
+                .build(),
+        )
+    }
+
     /** Ежедневная проверка. Будильник неточный: системе решать, когда именно разбудить. */
     fun schedule(context: Context) {
         val intent = PendingIntent.getBroadcast(context, 0, Intent(context, ReminderReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -93,7 +128,16 @@ object Reminders {
 }
 
 class ReminderReceiver : BroadcastReceiver() {
+    companion object {
+        const val DISMISS = "com.badrabbit.smartwallet.DISMISS"
+        const val EXTRA_ID = "id"
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == DISMISS) {
+            context.getSystemService(NotificationManager::class.java).cancel(intent.getIntExtra(EXTRA_ID, 0))
+            return
+        }
         val app = context.applicationContext as? App ?: return
         val pending = goAsync()
         app.scope.launch {
