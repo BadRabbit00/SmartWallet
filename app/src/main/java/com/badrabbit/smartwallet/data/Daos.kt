@@ -35,6 +35,16 @@ interface RawDao {
     @Query("SELECT * FROM raw_notifications ORDER BY post_time ASC, id ASC")
     suspend fun all(): List<RawNotificationEntity>
 
+    /** Пропущенные разбором уведомления подключённых приложений: из них можно сделать шаблон. */
+    @Query("SELECT * FROM raw_notifications WHERE parse_status = 'IGNORED' AND parser_version > 0 ORDER BY post_time DESC LIMIT :limit")
+    fun observeIgnored(limit: Int): Flow<List<RawNotificationEntity>>
+
+    @Query("SELECT * FROM raw_notifications WHERE package = :packageName ORDER BY post_time DESC LIMIT :limit")
+    suspend fun recentOf(packageName: String, limit: Int): List<RawNotificationEntity>
+
+    @Query("SELECT * FROM raw_notifications WHERE package = :packageName AND parse_status IN ('FAILED', 'IGNORED') ORDER BY post_time ASC, id ASC")
+    suspend fun unparsedOf(packageName: String): List<RawNotificationEntity>
+
     @Query("SELECT COUNT(*) FROM raw_notifications")
     fun observeCount(): Flow<Int>
 
@@ -209,4 +219,41 @@ interface CardDao {
 
     @Query("SELECT * FROM cards WHERE mask = :mask")
     suspend fun byMask(mask: String): CardEntity?
+}
+
+@Dao
+interface TemplateDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(template: TemplateEntity): Long
+
+    @Delete
+    suspend fun delete(template: TemplateEntity)
+
+    @Query("SELECT * FROM templates ORDER BY package, id")
+    fun observeAll(): Flow<List<TemplateEntity>>
+
+    @Query("SELECT * FROM templates WHERE package = :packageName ORDER BY id")
+    suspend fun forPackage(packageName: String): List<TemplateEntity>
+}
+
+@Dao
+interface ChannelSampleDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(sample: ChannelSampleEntity): Long
+
+    /** Оставляет в канале только [keep] самых свежих примеров. */
+    @Query(
+        "DELETE FROM channel_samples WHERE package = :packageName AND channel_id = :channelId AND id NOT IN " +
+            "(SELECT id FROM channel_samples WHERE package = :packageName AND channel_id = :channelId ORDER BY post_time DESC, id DESC LIMIT :keep)",
+    )
+    suspend fun trim(packageName: String, channelId: String, keep: Int)
+
+    @Query("DELETE FROM channel_samples WHERE package = :packageName")
+    suspend fun deleteFor(packageName: String)
+
+    @Query("SELECT * FROM channel_samples ORDER BY post_time DESC, id DESC")
+    fun observeAll(): Flow<List<ChannelSampleEntity>>
+
+    @Query("SELECT * FROM channel_samples ORDER BY post_time DESC, id DESC")
+    suspend fun all(): List<ChannelSampleEntity>
 }

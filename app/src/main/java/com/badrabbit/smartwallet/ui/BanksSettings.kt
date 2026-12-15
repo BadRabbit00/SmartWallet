@@ -114,6 +114,7 @@ fun AccountDialog(state: AccountState, banks: List<SourceConfig>, onDismiss: () 
     var pkg by remember { mutableStateOf(if (initial.kind == AccountKind.CASH) null else initial.packageName) }
     var cash by remember { mutableStateOf(initial.kind == AccountKind.CASH) }
     var balance by remember { mutableStateOf("") }
+    var icon by remember { mutableStateOf(initial.icon) }
     var confirmDelete by remember { mutableStateOf(false) }
     val entered = AmountParser.parseNumber(balance.trim())
     val balanceOk = balance.isBlank() || entered != null
@@ -134,7 +135,7 @@ fun AccountDialog(state: AccountState, banks: List<SourceConfig>, onDismiss: () 
                 onSave(
                     initial.copy(
                         name = name.trim(), iban = iban.trim().ifEmpty { null },
-                        kind = if (cash) AccountKind.CASH else AccountKind.BANK, packageName = if (cash) null else pkg,
+                        kind = if (cash) AccountKind.CASH else AccountKind.BANK, packageName = if (cash) null else pkg, icon = icon,
                     ),
                     if (initial.id == 0L) entered ?: 0 else entered,
                 )
@@ -143,6 +144,7 @@ fun AccountDialog(state: AccountState, banks: List<SourceConfig>, onDismiss: () 
     ) {
         EvaField("Название", name, { name = it }, placeholder = "Kaspi Gold")
         EvaSelect("Банк", if (cash) "cash" else pkg.orEmpty(), places, ::placeTitle) { cash = it == "cash"; pkg = it.takeIf { p -> p != "" && p != "cash" } }
+        IconField(accountIcon(icon, if (cash) AccountKind.CASH else AccountKind.BANK, pkg), withApps = true) { icon = it }
         if (!cash) EvaField("Номер счёта (ИИК)", iban, { iban = it.uppercase().take(34) }, hint = "Нужен только для отчётов. Можно не заполнять")
         EvaField(
             "Сколько на нём сейчас, ₸", balance, { balance = it }, keyboard = KeyboardType.Decimal, bad = !balanceOk,

@@ -1,5 +1,19 @@
 package com.badrabbit.smartwallet.ui
 
+import androidx.compose.ui.draw.blur
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -75,6 +89,10 @@ class MainActivity : FragmentActivity() {
     private val samplesSaver =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { it?.let(vm::exportRawSamples) }
 
+    private val aiTestSaver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { it?.let(vm::exportAiTest) }
+    internal fun saveAiTest(name: String) = aiTestSaver.launch(name)
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.importFiles(it) }
+    internal fun pickReceipts() = filePicker.launch(arrayOf("application/pdf", "image/*"))
     internal fun saveCsv(name: String) = csvSaver.launch(name)
     internal fun saveSamples(name: String) = samplesSaver.launch(name)
 
@@ -151,7 +169,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
 }
 
 private enum class Tab(val title: String, val icon: String) {
-    FEED("Лента", "receipt_long"),
+    HOME("Главная", "home"),
     UNPARSED("Разбор", "fact_check"),
     SUMMARY("Итоги", "bar_chart"),
     CATEGORIES("Категории", "category"),
@@ -189,13 +207,55 @@ private fun EvaNavBar(current: Tab, pending: Int, onSelect: (Tab) -> Unit) {
     }
 }
 
+/** Как экран уходит на задний план под меню «плюса»: размытие в dp и доля затемнения. */
+internal object AddMenuStyle {
+    var blur = 4
+    var dim = 0f
+}
+
+/**
+ * Кнопка «плюс» и её меню. При нажатии плюс поворачивается в крестик, над ним по очереди
+ * появляются маленькие круглые кнопки со значком и подписью рядом. Экран под меню
+ * размывается, яркость не меняется: подписи читаются, потому что мелкий текст ленты пропадает.
+ */
+@Composable
+private fun AddMenu(open: Boolean, onToggle: () -> Unit, items: List<Triple<String, String, () -> Unit>>) {
+    val turn by animateFloatAsState(if (open) 45f else 0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "plus")
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        items.forEachIndexed { i, (icon, label, onClick) ->
+            AnimatedVisibility(
+                visible = open,
+                enter = fadeIn(tween(160, delayMillis = (items.lastIndex - i) * 45)) + scaleIn(tween(200, delayMillis = (items.lastIndex - i) * 45), initialScale = .6f),
+                exit = fadeOut(tween(90)) + scaleOut(tween(90), targetScale = .6f),
+            ) {
+                Row(
+                    Modifier.clip(Eva.RPill).clickable(onClick = onClick).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(label, Modifier.padding(start = 14.dp), style = EvaType.LMedium, color = Eva.Fg)
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Eva.Pri), contentAlignment = Alignment.Center) {
+                        Sym(icon, size = 20, tint = Eva.OnPri)
+                    }
+                }
+            }
+        }
+        Box(
+            Modifier.size(56.dp).clip(CircleShape).background(Eva.Pri).clickable(onClick = onToggle),
+            contentAlignment = Alignment.Center,
+        ) { Sym("add", Modifier.rotate(turn), size = 28, tint = Eva.OnPri, description = if (open) "Закрыть" else "Добавить") }
+    }
+}
+
 @Composable
 private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBattery: () -> Unit) {
     val vm: WalletViewModel = viewModel()
     val activity = androidx.activity.compose.LocalActivity.current as MainActivity
-    var tab by rememberSaveable { mutableStateOf(Tab.FEED) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var adding by remember { mutableStateOf(false) }
-    var showMoney by rememberSaveable { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf<com.badrabbit.smartwallet.data.TransactionEntity?>(null) }
+    var showFeed by rememberSaveable { mutableStateOf(false) }
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
@@ -226,6 +286,10 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
     }
     val service = ServiceState(access, connected && access, state.lastPushAt, now, battery)
 
+    // «Назад» с любой вкладки ведёт на главную, а не закрывает приложение: закрытие заперло бы его,
+    // и пришлось бы заново подтверждать личность.
+    androidx.activity.compose.BackHandler(enabled = addMenu || tab != Tab.HOME) { if (addMenu) addMenu = false else tab = Tab.HOME }
+
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = Eva.Fg,
@@ -241,25 +305,41 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
             }
         },
         floatingActionButton = {
-            if (tab == Tab.FEED && !showMoney) EvaButton("Трата", { adding = true }, kind = Btn.Pri, icon = "add", large = true)
+            if (tab == Tab.HOME) {
+                AddMenu(
+                    open = addMenu, onToggle = { addMenu = !addMenu },
+                    items = listOf(
+                        Triple("auto_awesome", "ИИ") { addMenu = false; asking = true },
+                        Triple("receipt_long", "Из квитанции") { addMenu = false; activity.pickReceipts() },
+                        Triple("edit", "Вручную") { addMenu = false; adding = true },
+                    ),
+                )
+            }
         },
-        bottomBar = { EvaNavBar(tab, pending) { tab = it; showMoney = false } },
+        bottomBar = { EvaNavBar(tab, pending) { tab = it; showFeed = false; addMenu = false } },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            if (showMoney) MoneyScreen(vm) { showMoney = false }
-            else when (tab) {
-                Tab.FEED -> FeedScreen(vm, service, onOpenAccess, onBattery) { showMoney = true }
+        Box(Modifier.fillMaxSize().padding(padding).then(if (addMenu && AddMenuStyle.blur > 0) Modifier.blur(AddMenuStyle.blur.dp) else Modifier)) {
+            when (tab) {
+                Tab.HOME -> if (showFeed) FeedScreen(vm, service, onOpenAccess, onBattery) { showFeed = false }
+                else HomeScreen(vm, service, onOpenAccess, onBattery) { showFeed = true }
                 Tab.UNPARSED -> UnparsedScreen(vm)
                 Tab.SUMMARY -> SummaryScreen(vm)
                 Tab.CATEGORIES -> CategoriesScreen(vm)
                 Tab.SETTINGS -> SettingsScreen(vm, service, lockAvailable, onOpenAccess, onBattery)
             }
+            if (addMenu) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = AddMenuStyle.dim)).clickable { addMenu = false })
         }
     }
 
     if (adding) {
         TxEditor(initial = null, raw = null, categories = categories, accounts = accounts, onDismiss = { adding = false }) {
             vm.saveTransaction(it); adding = false
+        }
+    }
+    if (asking) AiEntryDialog(vm, onDismiss = { asking = false }) { draft = it; asking = false }
+    draft?.let { d ->
+        TxEditor(initial = null, raw = null, categories = categories, accounts = accounts, draft = d, onDismiss = { draft = null }) {
+            vm.saveTransaction(it); draft = null
         }
     }
 }

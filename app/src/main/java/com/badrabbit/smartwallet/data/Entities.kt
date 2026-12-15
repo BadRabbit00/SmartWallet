@@ -103,6 +103,8 @@ data class AccountEntity(
     /** Сколько было на счёте в момент [openingAt]; null — ещё неизвестно. */
     @ColumnInfo(name = "opening_minor") val openingMinor: Long? = null,
     @ColumnInfo(name = "opening_at") val openingAt: Long = 0,
+    /** Значок на плитке: имя значка из набора либо «app:пакет» — значок приложения с телефона. null — по умолчанию. */
+    val icon: String? = null,
 )
 
 /**
@@ -116,6 +118,40 @@ data class CardEntity(
     val name: String,
     /** Последние 4 цифры. */
     val mask: String,
+)
+
+/**
+ * Шаблон разбора: образец уведомления и отметки на нём (где сумма, валюта, карта).
+ * По нему разбираются все уведомления того же вида от этого приложения.
+ */
+@Entity(tableName = "templates", indices = [Index("package")])
+data class TemplateEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "package") val packageName: String,
+    /** Что это за операция, если в тексте нет знака. */
+    val kind: TxKind,
+    val sample: String,
+    /** Отметки в виде «ПОЛЕ:начало:конец» через запятую. */
+    val marks: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/**
+ * Пример уведомления из канала приложения. Хранятся только последние несколько на канал:
+ * по ним человек понимает, что это за канал, и решает, учитывать ли его.
+ */
+@Entity(
+    tableName = "channel_samples",
+    indices = [Index(value = ["package", "channel_id", "post_time"], unique = true)],
+)
+data class ChannelSampleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "package") val packageName: String,
+    /** Пустая строка — приложение канал не указало. */
+    @ColumnInfo(name = "channel_id") val channelId: String,
+    val title: String?,
+    val text: String?,
+    @ColumnInfo(name = "post_time") val postTime: Long,
 )
 
 /** Обязательный платёж, зарплата или ожидаемое поступление. */
@@ -140,6 +176,8 @@ data class PlanEntity(
      */
     @ColumnInfo(defaultValue = "0") val variable: Boolean = false,
     @ColumnInfo(name = "max_minor") val maxMinor: Long? = null,
+    /** Значок на плитке платежа; null — по умолчанию. */
+    val icon: String? = null,
 ) {
     /** Сколько откладывать, пока не оплачено: верхний порог, а если его нет — нижний. */
     val targetMinor: Long get() = if (variable) maxMinor ?: amountMinor else amountMinor

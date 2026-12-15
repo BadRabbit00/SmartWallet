@@ -115,7 +115,7 @@ fun SummaryScreen(vm: WalletViewModel) {
             if (s.incomeCount > 0 || s.previousIncomeMinor != 0L) item(key = "income${s.currency}") { IncomeCard(s) }
             if (s.byCategory.isNotEmpty()) item(key = "cat${s.currency}") { Breakdown("По категориям", s, s.byCategory, categories, "category") }
             if (s.byCard.isNotEmpty()) item(key = "card${s.currency}") { Breakdown("По счетам", s, s.byCard, categories, "credit_card") }
-            if (s.topMerchants.isNotEmpty()) item(key = "top${s.currency}") { Breakdown("Топ магазинов", s, s.topMerchants, categories, "payments") }
+            if (s.topMerchants.isNotEmpty()) item(key = "top${s.currency}") { Breakdown("Топ трат", s, s.topMerchants, categories, "payments") }
             if (s.incomeBySender.isNotEmpty()) item(key = "in${s.currency}") { Breakdown("Поступления", s, s.incomeBySender, categories, "savings", income = true) }
         }
     }
@@ -199,7 +199,13 @@ private fun Breakdown(title: String, s: CurrencySummary, slices: List<Slice>, ca
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(slice.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (income) "+" else "") + money(slice.amountMinor, s.currency), style = EvaType.Num, color = if (income) Eva.Ok else Eva.Fg)
+                    // Траты показываются с минусом; если возвратов вышло больше, чем покупок, это плюс.
+                    val amount = when {
+                        income -> "+" + money(slice.amountMinor, s.currency)
+                        slice.amountMinor < 0 -> "+" + money(-slice.amountMinor, s.currency)
+                        else -> money(-slice.amountMinor, s.currency)
+                    }
+                    Text(amount, style = EvaType.Num, color = if (income) Eva.Ok else Eva.Fg)
                 }
                 // Доля от самой большой строки; отрицательные (возвратов больше, чем покупок) — без полосы.
                 val share = (slice.amountMinor.coerceAtLeast(0).toFloat() / max).coerceIn(0f, 1f)

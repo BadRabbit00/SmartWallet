@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,8 +57,8 @@ fun ServiceStatus(s: ServiceState, batteryPromptShown: Boolean, onOpenAccess: ()
 }
 
 @Composable
-fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> Unit, onBattery: () -> Unit, onMoney: () -> Unit = {}) {
-    val moneyState by vm.money.collectAsStateWithLifecycle()
+fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> Unit, onBattery: () -> Unit, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onBack)
     val rows by vm.transactions.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val settings by vm.settings.state.collectAsStateWithLifecycle()
@@ -74,9 +75,13 @@ fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> U
     val days = remember(shown) { shown.groupBy { dayOf(it.tx.occurredAt) }.toList() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
-        item { PageTitle("Лента") }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                EvaIconButton("chevron_left", "Назад", onBack)
+                PageTitle("Лента")
+            }
+        }
         item { ServiceStatus(service, settings.batteryPromptShown, onOpenAccess, onBattery) { vm.settings.setBatteryPromptShown() } }
-        item { MoneyCard(moneyState, onMoney) }
         if (used.isNotEmpty() || categories.isNotEmpty()) item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EvaChip("Все", accountId == null && categoryId == null, { accountId = null; categoryId = null })

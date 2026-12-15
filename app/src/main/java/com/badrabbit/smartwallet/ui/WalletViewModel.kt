@@ -29,6 +29,18 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     val rules = repo.rules.state(emptyList())
     val failedRaws = repo.failedRaws.state(emptyList())
     val rawCount = repo.rawCount.state(0)
+    val ignoredRaws = repo.ignoredRaws.state(emptyList())
+    val templates = repo.templates.state(emptyList())
+    val ai = (app as App).ai
+    val channelSamples = repo.channelSamples.state(emptyList())
+    fun removeSource(packageName: String) = io { repo.removeSource(packageName); null }
+
+    fun saveTemplate(t: com.badrabbit.smartwallet.data.TemplateEntity) = io {
+        val n = repo.saveTemplate(t)
+        if (n > 0) "Шаблон сохранён, разобрано уведомлений: $n" else "Шаблон сохранён"
+    }
+    fun deleteTemplate(t: com.badrabbit.smartwallet.data.TemplateEntity) = io("Шаблон удалён") { repo.deleteTemplate(t); null }
+    suspend fun recentRaws(packageName: String) = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.recentRaws(packageName) }
     val accounts = repo.accounts.state(emptyList())
     val cards = repo.cards.state(emptyList())
     fun saveCard(c: com.badrabbit.smartwallet.data.CardEntity) = io { repo.saveCard(c); null }
@@ -84,6 +96,46 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
 
     fun exportCsv(uri: Uri) = export(uri, "Экспорт готов") { repo.exportCsv(it) }
     fun exportRawSamples(uri: Uri) = export(uri, "Образцы сохранены") { repo.exportRawSamples(it) }
+
+    /** Проверка модели: сколько случаев пройдено и итог. Отдельной задачей, чтобы пережить блокировку экрана. */
+    val aiTestProgress = MutableStateFlow<Int?>(null)
+    val aiTestReport = MutableStateFlow<com.badrabbit.smartwallet.ai.AiSelfTest.Report?>(null)
+
+    fun runAiTest() {
+        if (aiTestProgress.value != null) return
+        aiTestProgress.value = 0
+        viewModelScope.launch(Dispatchers.IO) {
+            val test = com.badrabbit.smartwallet.ai.AiSelfTest
+            val state = ai.state()
+            val done = ArrayList<com.badrabbit.smartwallet.ai.AiSelfTest.Outcome>()
+            if (state == com.badrabbit.smartwallet.ai.AiState.READY) {
+                for (c in test.cases) {
+                    done += test.run(ai, c)
+                    aiTestProgress.value = done.size
+                }
+            }
+            aiTestReport.value = com.badrabbit.smartwallet.ai.AiSelfTest.Report(state, done, test.cases.size)
+            aiTestProgress.value = null
+        }
+    }
+
+    fun exportAiTest(uri: Uri) = export(uri, "Результаты сохранены") { out -> aiTestReport.value?.write(out) }
+
+    /** Квитанции и выписки, выбранные из файлов: тот же путь, что и через «Поделиться». */
+    fun importFiles(uris: List<Uri>) = io {
+        val app = getApplication<Application>() as App
+        com.badrabbit.smartwallet.receipt.describe(uris.take(20).map { app.shareImport.import(it) })
+    }
+
+    /** Черновик операции из фразы. Ничего не сохраняет. */
+    suspend fun draftFromText(text: String): TransactionEntity? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val accounts = accounts.value
+        val categories = categories.value
+        val answer = if (ai.state() == com.badrabbit.smartwallet.ai.AiState.READY) {
+            ai.ask(com.badrabbit.smartwallet.parse.AiEntry.prompt(text, accounts, categories))
+        } else null
+        com.badrabbit.smartwallet.parse.AiEntry.draft(text, answer, accounts, categories, System.currentTimeMillis())
+    }
 
     private fun export(uri: Uri, done: String, write: suspend (java.io.Writer) -> Unit) = io(done) {
         val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")

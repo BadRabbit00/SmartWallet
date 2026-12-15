@@ -92,13 +92,20 @@ class WalletListenerService : NotificationListenerService() {
 
         Discovery.offer(SeenNotification(pkg, n.channelId, title, text, System.currentTimeMillis()))
 
+        // Примеры по каналам: по ним человек потом решает, какие каналы приложения учитывать.
+        val summary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        if (!summary && app.settings.noteChannel(pkg, n.channelId)) {
+            val body = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: text
+            app.scope.launch { runCatching { app.repository.recordSample(pkg, n.channelId.orEmpty(), title, body, sbn.postTime) } }
+        }
+
         // SourceFilter: чужие уведомления (переписки и т.д.) отбрасываются здесь и нигде не хранятся.
         if (app.settings.kindOf(pkg, n.channelId) == null) {
             debug { "$pkg, канал ${n.channelId ?: "не указан"}: нет среди источников, отброшено" }
             return
         }
         // Сводка группы дублирует дочерние уведомления.
-        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
+        if (summary) {
             debug { "$pkg: сводка группы, пропущено" }
             return
         }

@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.sqlcipher)
     implementation(libs.tesseract)
     implementation(libs.pdfbox)
+    implementation(libs.mlkit.genai.prompt)
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit)

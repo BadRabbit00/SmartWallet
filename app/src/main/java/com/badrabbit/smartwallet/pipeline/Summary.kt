@@ -37,6 +37,21 @@ object SummaryCalculator {
         return row.tx.amountMinor * row.tx.kind.spendingSign(transferOutIsSpending)
     }
 
+    /**
+     * Траты в тенге по дням с [from] по [to] включительно. Возврат уменьшает траты своего дня,
+     * но ниже нуля день не опускается: столбик не может быть отрицательным.
+     */
+    fun byDay(rows: List<TxRow>, from: java.time.LocalDate, to: java.time.LocalDate, transferOutIsSpending: Boolean): List<Long> {
+        val sums = HashMap<java.time.LocalDate, Long>()
+        for (r in rows) {
+            if (r.tx.currency != "KZT") continue
+            val day = java.time.Instant.ofEpochMilli(r.tx.occurredAt).atZone(ALMATY).toLocalDate()
+            if (day < from || day > to) continue
+            sums.merge(day, spending(r, transferOutIsSpending), Long::plus)
+        }
+        return generateSequence(from) { it.plusDays(1) }.takeWhile { it <= to }.map { (sums[it] ?: 0).coerceAtLeast(0) }.toList()
+    }
+
     /** Поступление по операции: сумма для входящего перевода, пополнения и кэшбэка, иначе 0. Отказы не считаются нигде. */
     fun income(row: TxRow): Long = if (row.tx.kind.isIncome) row.tx.amountMinor else 0
 

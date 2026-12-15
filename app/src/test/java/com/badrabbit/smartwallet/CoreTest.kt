@@ -266,4 +266,14 @@ class ExportTest {
         assertTrue(line, line.contains(",purchase,1250.50,KZT,\"Кафе \"\"У дома\"\"\",КАФЕ У ДОМА,1234,\"Кафе, рестораны\",WALLET:w+BANK:k,0,обед"))
         assertEquals("-0.05", Export.plainAmount(-5))
     }
+
+    @Test fun appPickerFiltersByNameAndPackage() {
+        val apps = listOf(
+            com.badrabbit.smartwallet.ui.InstalledApp("kz.bank.one", "Первый банк"),
+            com.badrabbit.smartwallet.ui.InstalledApp("com.example.maps", "Карты"),
+        )
+        org.junit.Assert.assertEquals(2, com.badrabbit.smartwallet.ui.filterApps(apps, " ").size)
+        org.junit.Assert.assertEquals("kz.bank.one", com.badrabbit.smartwallet.ui.filterApps(apps, "банк").single().packageName)
+        org.junit.Assert.assertEquals("Карты", com.badrabbit.smartwallet.ui.filterApps(apps, "MAPS").single().label)
+    }
 }

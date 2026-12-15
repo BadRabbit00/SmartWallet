@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import com.badrabbit.smartwallet.data.AppDatabase
@@ -26,6 +27,12 @@ class TestApp : App() {
     override fun onCreate() {
         super.onCreate()
         settings.setLockEnabled(false) // биометрии в тестовой среде нет
+    }
+
+    override val ai = object : com.badrabbit.smartwallet.ai.TextAi {
+        override suspend fun state() = com.badrabbit.smartwallet.ai.AiState.UNAVAILABLE
+        override suspend fun download() = Unit
+        override suspend fun ask(prompt: String): String? = null
     }
 
     override fun openDatabase(): AppDatabase =
@@ -60,6 +67,23 @@ class AppSmokeTest {
         suspend fun push(pkg: String, title: String, text: String, at: Long) =
             app.pipeline.ingest(raw(pkg, title, text, at = at, key = "k${k++}"))
 
+        // Карта привязана к счёту банка заранее: без этого оплата из кошелька и уведомление банка не склеятся.
+        val gold = app.database.accountDao().insert(
+            com.badrabbit.smartwallet.data.AccountEntity(name = "Kaspi Gold", kind = com.badrabbit.smartwallet.domain.AccountKind.BANK, packageName = KASPI, product = "Kaspi Gold"),
+        )
+        app.database.cardDao().upsert(com.badrabbit.smartwallet.data.CardEntity(accountId = gold, name = "Kaspi Gold", mask = "1234"))
+        // Каналы приложения с примерами: один с операциями, один с рекламой.
+        for ((channel, title, text) in listOf(
+            Triple("payments", "Покупка", "12 450 ₸ MAGNUM. Доступно: 215 300 ₸"),
+            Triple("payments", "Пополнение", "40 000 ₸"),
+            Triple("promo", "Скидки недели", "До 30% на технику"),
+        )) {
+            app.settings.noteChannel(KASPI, channel)
+            app.repository.recordSample(KASPI, channel, title, text, now - (k++) * min)
+        }
+        app.settings.setChannelEnabled(KASPI, "promo", false)
+        // У остальных запись ещё идёт, у этого уже закончена: по строке состояния его и находим.
+        app.settings.setRecording(KASPI, false)
         push(WALLET, "Magnum", "12 450,00 ₸ с карты Kaspi Gold ••1234", now - 30 * min)
         push(KASPI, "Kaspi Gold", "Покупка: 12 450 ₸ MAGNUM CASH&CARRY ALMATY KZ Доступно: 215 300 ₸", now - 36 * min)
         push(KASPI, "Kaspi Gold", "Пополнение: 40 000 ₸ Гүлнұр А.", now - 2 * 60 * min)
@@ -71,6 +95,7 @@ class AppSmokeTest {
         push(KASPI, "Kaspi Gold", "Покупка: 38 990 ₸ TECHNODOM ASTANA KZ Доступно: 160 210 ₸", now - 2 * day)
         push(WALLET, "Steam", "$9.99 with Visa •••• 1234", now - 2 * day - 60 * min)
         push(KASPI, "Kaspi.kz", "Оплата прошла успешно", now - 10 * min)
+        push(KASPI, "Kaspi Bonus", "Начислено 150 Б за покупку в ROMASHKA", now - 12 * min)
         push(KASPI, "Kaspi Gold", "Покупка: 21 700 ₸ MAGNUM CASH&CARRY ALMATY KZ", now - 40 * day)
 
         val cats = app.database.categoryDao().all().associateBy { it.name }
@@ -78,6 +103,8 @@ class AppSmokeTest {
         app.repository.rememberMerchant("YANDEX GO", cats.getValue("Такси и транспорт").id)
         app.repository.rememberMerchant("COFFEE BOOM", cats.getValue("Кафе и рестораны").id)
         app.repository.rememberMerchant("TECHNODOM", cats.getValue("Дом").id)
+        app.repository.rememberMerchant("STEAM", cats.getValue("Развлечения").id)
+        app.repository.rememberMerchant("KIOSK", cats.getValue("Прочее").id)
         app.repository.applyRulesToUncategorized()
         // Лимиты: один с запасом, один превышенный.
         app.repository.saveCategory(cats.getValue("Продукты").copy(limitMinor = 8_000_000))
@@ -115,30 +142,68 @@ class AppSmokeTest {
 
     @Test fun allScreensOpenWithRealData() {
         seed()
-        rule.onAllNodesWithText("Лента").onFirst().assertExists()
-        rule.onAllNodesWithText("MAGNUM CASH&CARRY ALMATY KZ").onFirst().assertExists()
-        shot("1-feed")
+        rule.onNodeWithText("Всего на счетах и наличными").assertExists()
+        rule.onNodeWithText("Траты по дням").assertExists()
+        shot("1-home")
+        // Плюс раскрывает три способа добавить операцию.
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Добавить")).performClick()
+        rule.onNodeWithText("Вручную").assertExists()
+        rule.onNodeWithText("Из квитанции").assertExists()
+        shot("1-add-menu")
+        rule.onNodeWithText("ИИ").performClick()
+        rule.onNodeWithText("Записать словами").assertExists()
+        shot("1-add-ai")
+        rule.onNodeWithText("Отмена").performClick()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Добавить")).assertExists()
 
-        rule.onNodeWithText("Свободные деньги").performClick()
+        val page = androidx.compose.ui.test.hasTestTag("home")
+        rule.onNode(page).performScrollToNode(androidx.compose.ui.test.hasText("Обязательные платежи"))
         rule.onNodeWithText("Счета и наличные").assertExists()
-        shot("3-money")
-        rule.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasText("Обещанные деньги"))
-        shot("3-money-plans")
-        rule.onAllNodesWithText("Лента").onFirst().performClick()
+        rule.onNodeWithText("Коммуналка").assertExists()
+        shot("1-home-accounts")
+        rule.onNode(page).performScrollToNode(androidx.compose.ui.test.hasText("Вся лента"))
+        shot("1-home-plans")
+        // Лента теперь отдельный экран: вход с главной, выход стрелкой назад.
+        rule.onNodeWithText("Вся лента").performClick()
+        rule.onNodeWithText("Лента").assertExists()
+        rule.onAllNodesWithText("MAGNUM CASH&CARRY ALMATY KZ").onFirst().assertExists()
+        shot("2-feed")
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Назад")).performClick()
+        rule.onNodeWithText("Всего на счетах и наличными").assertExists()
 
         // Диалог ввода траты здесь не открываем: поле ввода в нём мигает курсором,
         // и тестовая среда никогда не дожидается «покоя». Его проверять на устройстве.
         rule.onNodeWithText("Разбор").performClick()
         rule.onNodeWithText("Оплата прошла успешно").assertExists()
         shot("4-unparsed")
+        // Обучение по образцу: открываем уведомление, отмечаем сумму, видим результат.
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+            .performScrollToNode(androidx.compose.ui.test.hasText("Начислено 150 Б", substring = true))
+        rule.onNode(androidx.compose.ui.test.hasText("Начислено 150 Б", substring = true)).performClick()
+        rule.onNodeWithText("Научить разбирать").assertExists()
+        rule.onNodeWithText("150").performClick()
+        rule.onNode(androidx.compose.ui.test.hasText("Кэшбэк · 150", substring = true).or(androidx.compose.ui.test.hasText("Покупка · 150", substring = true))).assertExists()
+        shot("4-teach")
+        rule.onNodeWithText("Отмена").performClick()
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToIndex(0)
 
         rule.onNodeWithText("Итоги").performClick()
         rule.onNodeWithText("Потрачено").assertExists()
         shot("5-summary")
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasText("Топ трат"))
+        shot("5-summary-top")
 
         rule.onNodeWithText("Категории").performClick()
         rule.onNodeWithText("Категории и правила").assertExists()
         shot("6-categories")
+        // Правил больше пяти: остальные открываются отдельным списком.
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasText("Показать ещё"))
+        shot("6-rules-short")
+        rule.onNodeWithText("Показать ещё").performClick()
+        rule.onNodeWithText("Все правила").assertExists()
+        shot("6-rules-all")
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Назад")).performClick()
+        rule.onNodeWithText("Категории и правила").assertExists()
 
         rule.onNodeWithText("Настройки").performClick()
         rule.onNodeWithText("Сервис").assertExists()
@@ -146,6 +211,25 @@ class AppSmokeTest {
         rule.onNodeWithText("Банки и карты").performClick()
         rule.onAllNodesWithText("Kaspi Gold").onFirst().assertExists()
         shot("7-settings-banks")
+        // Приложение раскрывается в список каналов; канал открывает свои последние уведомления.
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasText("Сохранено", substring = true))
+        rule.onNode(androidx.compose.ui.test.hasText("Сохранено", substring = true)).performClick()
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(androidx.compose.ui.test.hasText("Снова записывать примеры"))
+        rule.onNodeWithText("payments").assertExists()
+        rule.onNodeWithText("promo").assertExists()
+        shot("7-settings-channels")
+        rule.onNodeWithText("payments").performClick()
+        rule.onNodeWithText("Последние уведомления").assertExists()
+        rule.onNodeWithText("12 450 ₸ MAGNUM. Доступно: 215 300 ₸").assertExists()
+        shot("7-settings-channel")
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Назад")).performClick()
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+            .performScrollToNode(androidx.compose.ui.test.hasText("Выбрать приложение"))
+        rule.onNodeWithText("Выбрать приложение").performClick()
+        rule.onNodeWithText("Поиск").assertExists()
+        shot("7-settings-app-picker")
+        rule.onNodeWithText("Закрыть").performClick()
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToIndex(0)
         rule.onNodeWithText("Данные").performClick()
 
         // Режим отладки есть только в бета-сборке; локальная сборка по умолчанию бета.
@@ -160,7 +244,8 @@ class AppSmokeTest {
         com.badrabbit.smartwallet.service.DebugLog.clear()
 
         // Шторка операции — последним шагом: закрывать её в тестовой среде незачем.
-        rule.onAllNodesWithText("Лента").onFirst().performClick()
+        rule.onNodeWithText("Главная").performClick()
+        rule.onNode(page).performScrollToNode(androidx.compose.ui.test.hasText("Вся лента"))
         rule.onAllNodesWithText("MAGNUM CASH&CARRY ALMATY KZ").onFirst().performClick()
         rule.onNodeWithText("Категория").assertExists()
         shot("2-transaction")

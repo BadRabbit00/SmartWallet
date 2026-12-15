@@ -1,5 +1,14 @@
 package com.badrabbit.smartwallet.ui
 
+import com.badrabbit.smartwallet.ai.AiSelfTest
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import com.badrabbit.smartwallet.ai.AiState
+import com.badrabbit.smartwallet.data.RawNotificationEntity
+import com.badrabbit.smartwallet.data.TemplateEntity
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -63,10 +72,26 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var retention by remember(state.rawRetentionDays) { mutableStateOf(state.rawRetentionDays.toString()) }
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
     var editSource by remember { mutableStateOf<SourceConfig?>(null) }
+    var pickApp by remember { mutableStateOf(false) }
+    val samples by vm.channelSamples.collectAsStateWithLifecycle()
+    var openApp by rememberSaveable { mutableStateOf<String?>(null) }
+    var channel by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val templates by vm.templates.collectAsStateWithLifecycle()
+    var editTemplate by remember { mutableStateOf<TemplateEntity?>(null) }
+    var aiState by remember { mutableStateOf<AiState?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { aiState = vm.ai.state() }
+    val aiProgress by vm.aiTestProgress.collectAsStateWithLifecycle()
+    val aiReport by vm.aiTestReport.collectAsStateWithLifecycle()
     val today = remember { LocalDate.now(ALMATY) }
     var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
 
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
+
+    channel?.let { (pkg, id) ->
+        ChannelScreen(vm, pkg, id) { channel = null }
+        return
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
         item { PageTitle("Настройки") }
@@ -102,21 +127,57 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         }
 
         if (tab == SettingsTab.BANKS) item {
+            SegHeader("Приложения", Modifier.padding(top = 8.dp), count = sources.count { it.enabled }.toString(), aside = "откуда читаем уведомления")
+            if (sources.isEmpty()) EmptyRow("Приложений нет. Добавь банк кнопкой ниже.")
+        }
+        if (tab == SettingsTab.BANKS) for (src in sources) item(key = "app${src.packageName}") {
+            AppCard(
+                src, samples.filter { it.packageName == src.packageName }, open = openApp == src.packageName,
+                aiOn = state.aiMarkup && aiState != AiState.UNAVAILABLE, settings = vm.settings,
+                onToggle = { openApp = if (openApp == src.packageName) null else src.packageName },
+                onEdit = { editSource = src }, onChannel = { channel = src.packageName to it },
+            )
+        }
+        if (tab == SettingsTab.BANKS) item {
             Column {
-                SegHeader("Источники", count = sources.count { it.enabled }.toString(), aside = "белый список")
-                if (sources.isEmpty()) EmptyRow("Источников нет. Добавь приложение через поиск ниже.")
-                SegList(sources, onClick = { editSource = it }) { s ->
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(s.packageName, style = EvaType.Xs, color = Eva.Fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            EvaTag(s.kind.title)
-                            s.channelPrefix?.let { EvaTag("канал: $it") }
-                        }
-                    }
-                    EvaToggle(s.enabled, { vm.settings.setSourceEnabled(s.packageName, it) })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    EvaButton("Выбрать приложение", { pickApp = true }, icon = "add")
                 }
-                Note("Нажми на источник, чтобы изменить вид разбора, канал или удалить его. Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
+                Note(
+                    "После добавления приложение записывает по ${com.badrabbit.smartwallet.data.Repository.SAMPLES_PER_CHANNEL} последних уведомлений на каждый канал. " +
+                        "Походи с ним, потом открой каналы, выключи лишние (новости, реклама) и нажми «Сохранить». " +
+                        "Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.",
+                )
+            }
+        }
+
+        if (tab == SettingsTab.BANKS) item {
+            Column {
+                SegHeader("Шаблоны разбора", count = templates.size.takeIf { it > 0 }?.toString())
+                SegRow(0, templates.size + 1) {
+                    Label(
+                        "Размечать с помощью ИИ на телефоне",
+                        "Модель сама предлагает, где в уведомлении сумма и карта. Работает на телефоне, текст никуда не уходит. " +
+                            "Сейчас: ${aiState?.title ?: "проверяю"}",
+                    )
+                    EvaToggle(state.aiMarkup, { on ->
+                        vm.settings.setAiMarkup(on)
+                        if (on && aiState == AiState.NEEDS_DOWNLOAD) scope.launch { vm.ai.download(); aiState = vm.ai.state() }
+                    }, enabled = aiState != null && aiState != AiState.UNAVAILABLE)
+                }
+                templates.forEachIndexed { i, t ->
+                    SegRow(i + 1, templates.size + 1, onClick = { editTemplate = t }) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(t.sample.replace('\n', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                EvaTag(sources.firstOrNull { it.packageName == t.packageName }?.label ?: t.packageName)
+                                EvaTag(t.kind.title)
+                            }
+                        }
+                        EvaButton("Удалить", { vm.deleteTemplate(t) }, kind = Btn.Text, icon = "delete")
+                    }
+                }
+                Note("Шаблон — это образец уведомления, на котором отмечены сумма, валюта и карта. Новый делается в «Разборе»: нажми на уведомление и отметь блоки.")
             }
         }
 
@@ -252,10 +313,42 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                     }
                 }
                 Note("Журнал хранится только в памяти и пропадает при перезапуске. Тексты уведомлений в него не попадают.")
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(Eva.RCard).background(Eva.Surf1).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Проверка ИИ")
+                    Text(
+                        "${AiSelfTest.cases.size} выдуманных уведомлений с известным ответом: операции разных банков, реклама, коды. " +
+                            "Показывает, сколько модель разметила верно. Модель сейчас: ${aiState?.title ?: "проверяю"}.",
+                        style = EvaType.Xs, color = Eva.Fg3,
+                    )
+                    aiProgress?.let { Text("Проверено $it из ${AiSelfTest.cases.size}", color = Eva.Fg2) }
+                    if (aiProgress == null) aiReport?.let { Text(it.summary()) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+                        if (aiProgress == null && aiReport?.outcomes?.isNotEmpty() == true) {
+                            EvaButton("Скачать результаты", { activity?.saveAiTest("ai-test-$today.txt") }, kind = Btn.Text, icon = "download")
+                        }
+                        EvaButton("Протестировать ИИ", { vm.runAiTest() }, enabled = aiProgress == null && aiState == AiState.READY, icon = "fact_check")
+                    }
+                }
             }
         }
 
         item { Note("Версия ${BuildConfig.VERSION_NAME}") }
+    }
+
+    editTemplate?.let { t ->
+        val raw = RawNotificationEntity(packageName = t.packageName, channelId = null, title = null, text = t.sample, bigText = null, subText = null, postTime = t.createdAt, sbnKey = "template")
+        TemplateDialog(vm, raw, existing = t) { editTemplate = null }
+    }
+
+    if (pickApp) {
+        AppPickerDialog(
+            known = sources.map { it.packageName }.toSet(),
+            onDismiss = { pickApp = false },
+            onPick = { pickApp = false; editSource = SourceConfig(it.packageName, it.label, true); openApp = it.packageName },
+        )
     }
 
     editSource?.let { src ->
@@ -263,7 +356,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             src, isNew = sources.none { it.packageName == src.packageName },
             onDismiss = { editSource = null },
             onSave = { vm.settings.saveSource(it); editSource = null },
-            onDelete = { vm.settings.removeSource(src.packageName); editSource = null },
+            onDelete = { vm.removeSource(src.packageName); editSource = null },
         )
     }
 
