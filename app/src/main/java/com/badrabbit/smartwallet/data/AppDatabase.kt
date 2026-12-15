@@ -9,7 +9,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
     entities = [RawNotificationEntity::class, TransactionEntity::class, MerchantRuleEntity::class, CategoryEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -22,12 +22,23 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val NAME = "smartwallet.db"
 
+        /** Версия 2: лимит и признак «обязательная» у категории. */
+        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>(
+            object : androidx.room.migration.Migration(1, 2) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE categories ADD COLUMN limit_minor INTEGER")
+                    db.execSQL("ALTER TABLE categories ADD COLUMN mandatory INTEGER NOT NULL DEFAULT 0")
+                }
+            },
+        )
+
         /** Шифрованная база: SQLCipher, ключ лежит в Android Keystore (спека §11). */
         fun openEncrypted(context: Context): AppDatabase {
             System.loadLibrary("sqlcipher")
             val factory = SupportOpenHelperFactory(DbKey.getOrCreate(context))
             return Room.databaseBuilder(context, AppDatabase::class.java, NAME)
                 .openHelperFactory(factory)
+                .addMigrations(*MIGRATIONS)
                 .build()
         }
     }

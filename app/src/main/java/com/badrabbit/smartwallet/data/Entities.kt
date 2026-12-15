@@ -105,6 +105,10 @@ data class CategoryEntity(
     /** Номер тональной пары в палитре Eva (0 — нейтральная). */
     val color: Long,
     @ColumnInfo(name = "counts_as_spending") val countsAsSpending: Boolean = true,
+    /** Лимит расходов на период (месяц) в тиынах; null — лимита нет. */
+    @ColumnInfo(name = "limit_minor") val limitMinor: Long? = null,
+    /** Обязательная категория: её деньги не считаются свободными. */
+    @ColumnInfo(defaultValue = "0") val mandatory: Boolean = false,
 )
 
 class Converters {

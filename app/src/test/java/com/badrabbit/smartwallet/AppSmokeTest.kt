@@ -79,6 +79,9 @@ class AppSmokeTest {
         app.repository.rememberMerchant("COFFEE BOOM", cats.getValue("Кафе и рестораны").id)
         app.repository.rememberMerchant("TECHNODOM", cats.getValue("Дом").id)
         app.repository.applyRulesToUncategorized()
+        // Лимиты: один с запасом, один превышенный.
+        app.repository.saveCategory(cats.getValue("Продукты").copy(limitMinor = 8_000_000))
+        app.repository.saveCategory(cats.getValue("Кафе и рестораны").copy(limitMinor = 300_000))
     }
 
     @Test fun allScreensOpenWithRealData() {

@@ -38,6 +38,8 @@ class Settings(context: Context) {
         val lastPushAt: Long,
         val batteryPromptShown: Boolean,
         val debugMode: Boolean,
+        /** Число месяца, с которого начинается период для лимитов. */
+        val monthStartDay: Int,
     )
 
     /**
@@ -67,6 +69,7 @@ class Settings(context: Context) {
     fun setLockEnabled(v: Boolean) = update { putBoolean(K_LOCK, v) }
     fun setRawRetentionDays(v: Int) = update { putInt(K_RETENTION, v.coerceIn(1, 3650)) }
     fun setLastPushAt(v: Long) = update { putLong(K_LAST_PUSH, v) }
+    fun setMonthStartDay(v: Int) = update { putInt(K_MONTH_START, v.coerceIn(1, 31)) }
     fun setDebugMode(v: Boolean) = update { putBoolean(K_DEBUG, v) }
     fun setBatteryPromptShown() = update { putBoolean(K_BATTERY, true) }
 
@@ -82,6 +85,7 @@ class Settings(context: Context) {
         lastPushAt = prefs.getLong(K_LAST_PUSH, 0),
         batteryPromptShown = prefs.getBoolean(K_BATTERY, false),
         debugMode = prefs.getBoolean(K_DEBUG, false),
+        monthStartDay = prefs.getInt(K_MONTH_START, 1),
     )
 
     private fun loadSources(): List<SourceConfig> {
@@ -116,6 +120,7 @@ class Settings(context: Context) {
         private const val K_LAST_PUSH = "last_push_at"
         private const val K_BATTERY = "battery_prompt_shown"
         private const val K_DEBUG = "debug_mode"
+        private const val K_MONTH_START = "month_start_day"
 
         /**
          * Стартовый набор при первой установке. Это обычные записи списка: их можно менять и удалять,
