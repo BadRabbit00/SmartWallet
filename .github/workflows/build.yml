@@ -42,6 +42,10 @@ jobs:
   apk:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +73,16 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew :app:assembleDebug --stacktrace
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk "SmartWallet-1.0.$BUILD_NUMBER.apk"
+          gh release create "v1.0.$BUILD_NUMBER" "SmartWallet-1.0.$BUILD_NUMBER.apk" \
+            --target "$GITHUB_SHA" --title "SmartWallet 1.0.$BUILD_NUMBER" --generate-notes
       - name: Upload APK
+        if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: smartwallet-debug-apk

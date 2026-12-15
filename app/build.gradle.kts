@@ -16,8 +16,10 @@ android {
         applicationId = "com.badrabbit.smartwallet"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        // Номер сборки приходит из CI и растёт с каждым выпуском, чтобы телефон видел обновление.
+        val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = buildNumber
+        versionName = "1.0.$buildNumber"
     }
 
     // Постоянный ключ подписи приходит из окружения (секреты CI). Без него сборка
