@@ -84,6 +84,8 @@ fun MoneyScreen(vm: WalletViewModel, onBack: () -> Unit) {
     var editPlan by remember { mutableStateOf<PlanEntity?>(null) }
     var receive by remember { mutableStateOf<PlanEntity?>(null) }
     BackHandler(onBack = onBack)
+    val sources by vm.settings.sources.collectAsStateWithLifecycle()
+    val banks = sources.filter { it.kind == com.badrabbit.smartwallet.domain.SourceKind.BANK }
     val context = androidx.compose.ui.platform.LocalContext.current
     var canNotify by remember { mutableStateOf(Reminders.allowed(context)) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
@@ -135,7 +137,7 @@ fun MoneyScreen(vm: WalletViewModel, onBack: () -> Unit) {
                     a.balanceMinor?.let { Text(tenge(it), style = EvaType.Num) }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                    EvaButton("Добавить счёт", { editAccount = AccountState(AccountEntity(name = "", kind = AccountKind.BANK), null) }, icon = "add")
+                    EvaButton("Добавить счёт", { editAccount = AccountState(AccountEntity(name = "", kind = AccountKind.BANK, packageName = banks.firstOrNull()?.packageName), null) }, icon = "add")
                 }
             }
         }
@@ -180,7 +182,7 @@ fun MoneyScreen(vm: WalletViewModel, onBack: () -> Unit) {
     }
 
     editAccount?.let { a ->
-        AccountDialog(a, { editAccount = null }, { acc, balance -> vm.saveAccount(acc, balance); editAccount = null }, { vm.deleteAccount(a.account); editAccount = null })
+        AccountDialog(a, banks, { editAccount = null }, { acc, balance -> vm.saveAccount(acc, balance); editAccount = null }, { vm.deleteAccount(a.account); editAccount = null })
     }
     editPlan?.let { p -> PlanDialog(p, today, { editPlan = null }, { vm.savePlan(it); editPlan = null }, { vm.deletePlan(p); editPlan = null }) }
     receive?.let { p ->
@@ -211,43 +213,6 @@ private fun PlanRows(items: List<PlanState>, today: LocalDate, onClick: (PlanSta
             }
         }
         action(p)
-    }
-}
-
-@Composable
-private fun AccountDialog(state: AccountState, onDismiss: () -> Unit, onSave: (AccountEntity, Long?) -> Unit, onDelete: () -> Unit) {
-    val initial = state.account
-    var name by remember { mutableStateOf(initial.name) }
-    var balance by remember { mutableStateOf("") }
-    var confirmDelete by remember { mutableStateOf(false) }
-    val entered = AmountParser.parseNumber(balance.trim())
-    val balanceOk = balance.isBlank() || entered != null
-
-    EvaDialog(
-        if (initial.id == 0L) "Новый счёт" else "Счёт", onDismiss,
-        actions = {
-            if (initial.id != 0L) EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
-            EvaButton("Отмена", onDismiss, kind = Btn.Text)
-            EvaButton("Сохранить", enabled = name.isNotBlank() && balanceOk, kind = Btn.Pri, onClick = {
-                onSave(initial.copy(name = name.trim()), if (initial.id == 0L) entered ?: 0 else entered)
-            })
-        },
-    ) {
-        EvaField("Название", name, { name = it })
-        EvaField(
-            "Сколько на нём сейчас, ₸", balance, { balance = it }, keyboard = KeyboardType.Decimal, bad = !balanceOk,
-            placeholder = state.balanceMinor?.let { amountInput(it) },
-            hint = if (initial.id == 0L) "С этой суммы приложение начнёт считать само" else "Пусто — оставить как есть. Новая сумма заменит расчёт: дальше считаем от неё",
-        )
-        if (initial.kind == AccountKind.BANK && initial.id != 0L) {
-            Text("Остаток приложение считает само по операциям. То, что пишет банк, используется только для сверки.", style = EvaType.Xs, color = Eva.Fg3)
-        }
-    }
-    if (confirmDelete) {
-        EvaConfirm(
-            "Удалить «${initial.name}»?", "Операции останутся в ленте, но окажутся без счёта.",
-            confirm = "Удалить", dismiss = "Оставить", onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false },
-        )
     }
 }
 

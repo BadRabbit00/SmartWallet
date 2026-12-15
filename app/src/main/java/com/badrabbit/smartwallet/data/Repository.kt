@@ -41,6 +41,15 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
 
     val accounts: Flow<List<AccountEntity>> = accountDao.observeAll()
     val plans: Flow<List<PlanEntity>> = planDao.observeAll()
+    val cards: Flow<List<CardEntity>> = db.cardDao().observeAll()
+
+    /** Карта привязывает последние 4 цифры к счёту. Старые операции с этой картой переносятся на её счёт. */
+    suspend fun saveCard(card: CardEntity) = db.withTransaction {
+        db.cardDao().upsert(card.copy(name = card.name.trim()))
+        txDao.setAccountForCard(card.mask, card.accountId)
+    }
+
+    suspend fun deleteCard(card: CardEntity) = db.cardDao().delete(card)
 
     /** Деньги на сегодня: остатки, обязательное, свободное и ожидаемое. */
     val money: Flow<MoneyState> = combine(transactions, categories, accounts, plans, settings.state) { rows, cats, accs, plans, s ->
@@ -73,6 +82,7 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
     suspend fun deleteAccount(account: AccountEntity) = db.withTransaction {
         txDao.clearAccount(account.id)
         txDao.clearToAccount(account.id)
+        db.cardDao().deleteForAccount(account.id)
         accountDao.delete(account)
     }
 

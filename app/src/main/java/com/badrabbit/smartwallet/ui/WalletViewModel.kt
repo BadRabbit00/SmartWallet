@@ -30,6 +30,9 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     val failedRaws = repo.failedRaws.state(emptyList())
     val rawCount = repo.rawCount.state(0)
     val accounts = repo.accounts.state(emptyList())
+    val cards = repo.cards.state(emptyList())
+    fun saveCard(c: com.badrabbit.smartwallet.data.CardEntity) = io { repo.saveCard(c); null }
+    fun deleteCard(c: com.badrabbit.smartwallet.data.CardEntity) = io { repo.deleteCard(c); null }
     val money = repo.money.state(com.badrabbit.smartwallet.pipeline.MoneyState())
 
     /** Короткое сообщение для показа внизу экрана. */

@@ -123,6 +123,10 @@ class AppSmokeTest {
         rule.onNodeWithText("Настройки").performClick()
         rule.onNodeWithText("Сервис").assertExists()
         shot("7-settings")
+        rule.onNodeWithText("Банки и карты").performClick()
+        rule.onAllNodesWithText("Kaspi Gold").onFirst().assertExists()
+        shot("7-settings-banks")
+        rule.onNodeWithText("Данные").performClick()
 
         // Режим отладки есть только в бета-сборке; локальная сборка по умолчанию бета.
         (androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>() as App).settings.setDebugMode(true)

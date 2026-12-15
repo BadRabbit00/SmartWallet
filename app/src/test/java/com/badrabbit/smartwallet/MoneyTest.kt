@@ -179,6 +179,14 @@ class MoneyTest {
         assertEquals(4_500_000L, repo.moneyNow().accounts.first { it.account.id == red.id }.balanceMinor)
         assertEquals(0L, repo.moneyNow().accounts.first { it.account.id == kaspi.id }.discrepancyMinor)
 
+        // Карта запомнилась сама, когда уведомление кошелька склеилось с банковским.
+        assertEquals(kaspi.id, db.cardDao().byMask("1234")!!.accountId)
+        // Вторая карта заведена вручную на другой счёт: оплата через кошелёк по ней идёт туда,
+        // и банковское уведомление без названия продукта склеивается с ней, а не плодит новый счёт.
+        repo.saveCard(com.badrabbit.smartwallet.data.CardEntity(accountId = red.id, name = "Kaspi Red", mask = "7777"))
+        pipeline.ingest(raw(WALLET, "Shop", "900,00 ₸ с карты ••7777", at = now + 80 * 60_000, key = "h", channel = PURCHASES))
+        assertEquals(red.id, db.transactionDao().all().last().accountId)
+
         // Зарплата наличными: «Получено» с записью в наличные.
         repo.savePlan(PlanEntity(type = PlanType.SALARY, name = "Подработка", amountMinor = 5_000_000, dayOfMonth = 10))
         repo.markPlanDone(db.planDao().all().single(), cashId)

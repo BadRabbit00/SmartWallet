@@ -96,9 +96,24 @@ data class AccountEntity(
      * поэтому и счёт свой. null — банк продукты в заголовке не называет.
      */
     val product: String? = null,
+    /** Номер счёта (ИИК). Нужен только для отчётности, можно не заполнять. */
+    val iban: String? = null,
     /** Сколько было на счёте в момент [openingAt]; null — ещё неизвестно. */
     @ColumnInfo(name = "opening_minor") val openingMinor: Long? = null,
     @ColumnInfo(name = "opening_at") val openingAt: Long = 0,
+)
+
+/**
+ * Карта: по ней операция находит свой счёт. Кошелёк пишет последние цифры карты, банк — название
+ * («Kaspi Gold»); карта знает и то и другое. На одном счёте может быть несколько карт.
+ */
+@Entity(tableName = "cards", indices = [Index("account_id"), Index(value = ["mask"], unique = true)])
+data class CardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    val name: String,
+    /** Последние 4 цифры. */
+    val mask: String,
 )
 
 /** Обязательный платёж, зарплата или ожидаемое поступление. */

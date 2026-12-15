@@ -47,6 +47,7 @@ class Pipeline(
     private val kindOf: (packageName: String, channelId: String?) -> SourceKind?,
 ) {
     private val accountDao = db.accountDao()
+    private val cardDao = db.cardDao()
     private val mutex = Mutex()
     private val rawDao = db.rawDao()
     private val txDao = db.transactionDao()
@@ -226,9 +227,20 @@ class Pipeline(
     }
 
     /** Счёт банка по пакету его приложения; для нового банка счёт создаётся сам. */
-    private suspend fun bankAccount(packageName: String, product: String?): Long =
-        accountDao.all().firstOrNull { it.kind == AccountKind.BANK && it.packageName == packageName && it.product == product }?.id
-            ?: accountDao.insert(AccountEntity(name = product ?: labelOf(packageName), kind = AccountKind.BANK, packageName = packageName, product = product))
+    private suspend fun bankAccount(packageName: String, product: String?): Long {
+        val own = accountDao.all().filter { it.kind == AccountKind.BANK && it.packageName == packageName }
+        own.firstOrNull { it.product == product }?.let { return it.id }
+        if (product != null) {
+            // Заголовок уведомления может совпадать с названием счёта или карты, заведённых вручную.
+            own.firstOrNull { it.name.equals(product, ignoreCase = true) }?.let { return it.id }
+            val ids = own.map { it.id }.toSet()
+            cardDao.all().firstOrNull { it.accountId in ids && it.name.equals(product, ignoreCase = true) }?.let { return it.accountId }
+        } else {
+            // Банк не называет продукт: если счёт у него один, это он.
+            own.singleOrNull()?.let { return it.id }
+        }
+        return accountDao.insert(AccountEntity(name = product ?: labelOf(packageName), kind = AccountKind.BANK, packageName = packageName, product = product))
+    }
 
     /**
      * Название продукта — заголовок уведомления, если это именно название («Kaspi Gold»),
@@ -262,8 +274,21 @@ class Pipeline(
      */
     private suspend fun accountFor(tx: TransactionEntity, text: String?, title: String? = null): Long? {
         val pkg = packageOfKey(tx.source)
+        // Номер карты — самая точная подсказка: карта привязана к счёту.
+        tx.cardMask?.let { cardDao.byMask(it) }?.let { return it.accountId }
         if (isBankKey(tx.source) && pkg != null) return bankAccount(pkg, productOf(title))
         return tx.cardMask?.let { txDao.accountOfCard(it) } ?: text?.let { accountByName(it) } ?: soleBankAccount()
+    }
+
+    /**
+     * Карта запоминается сама, когда банк подтвердил операцию с её номером: либо банк сам написал
+     * цифры, либо его уведомление склеилось с уведомлением кошелька.
+     */
+    private suspend fun learnCard(tx: TransactionEntity) {
+        val mask = tx.cardMask ?: return
+        if (tx.mergedSources.none(::isBankKey) || cardDao.byMask(mask) != null) return
+        val account = tx.accountId?.let { accountDao.byId(it) } ?: return
+        cardDao.upsert(com.badrabbit.smartwallet.data.CardEntity(accountId = account.id, name = account.name, mask = mask))
     }
 
     /**
@@ -271,6 +296,7 @@ class Pipeline(
      * а банк написал «Доступно», отсчёт начинается с этой операции.
      */
     private suspend fun seedOpening(tx: TransactionEntity) {
+        learnCard(tx)
         val available = tx.availableMinor ?: return
         val account = tx.accountId?.let { accountDao.byId(it) } ?: return
         if (account.openingMinor != null) return
