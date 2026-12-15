@@ -7,10 +7,13 @@ import com.badrabbit.smartwallet.data.TransactionEntity
 import com.badrabbit.smartwallet.domain.MerchantNormalizer
 import com.badrabbit.smartwallet.domain.ParseResult
 import com.badrabbit.smartwallet.domain.ParseStatus
+import com.badrabbit.smartwallet.domain.RECEIPT_PACKAGE
+import com.badrabbit.smartwallet.domain.RECEIPT_SOURCE
 import com.badrabbit.smartwallet.domain.RawNotification
 import com.badrabbit.smartwallet.domain.sourceKey
 import com.badrabbit.smartwallet.domain.SourceKind
 import com.badrabbit.smartwallet.parse.Parsers
+import com.badrabbit.smartwallet.receipt.ReceiptParser
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
@@ -50,6 +53,26 @@ class Pipeline(
     }
 
     /**
+     * Квитанция, которой поделились с приложением: [text] — текст, распознанный с картинки.
+     * Одна и та же квитанция (по номеру, а если его нет — по тексту) второй раз не записывается.
+     */
+    suspend fun ingestReceipt(text: String, now: Long = System.currentTimeMillis()): IngestOutcome {
+        val key = "receipt:" + (ReceiptParser.receiptNumber(text) ?: text.hashCode().toString())
+        return mutex.withLock {
+            db.withTransaction {
+                if (rawDao.latestByKey(key) != null) return@withTransaction IngestOutcome.DUPLICATE
+                val entity = RawNotificationEntity(
+                    packageName = RECEIPT_PACKAGE, channelId = null, title = null, text = text,
+                    bigText = null, subText = null, postTime = now, sbnKey = key,
+                )
+                val id = rawDao.insert(entity)
+                if (id == -1L) return@withTransaction IngestOutcome.DUPLICATE
+                process(entity.copy(id = id))
+            }
+        }
+    }
+
+    /**
      * Идемпотентность (спека §7): то же уведомление, обновлённое системой (тот же ключ,
      * тот же текст, почти то же время), не должно породить вторую запись.
      */
@@ -64,12 +87,13 @@ class Pipeline(
     /** Разбор одного сырого уведомления и запись результата. Вызывать внутри транзакции БД. */
     private suspend fun process(raw: RawNotificationEntity): IngestOutcome {
         val n = raw.toDomain()
-        val kind = kindOf(n.packageName, n.channelId)
-        if (kind == null) {
+        val receipt = n.packageName == RECEIPT_PACKAGE
+        val kind = if (receipt) null else kindOf(n.packageName, n.channelId)
+        if (!receipt && kind == null) {
             rawDao.setStatus(raw.id, ParseStatus.IGNORED, 0, "источник отключён или удалён")
             return IngestOutcome.IGNORED
         }
-        val parser = Parsers.forKind(kind)
+        val parser = if (kind == null) ReceiptParser else Parsers.forKind(kind)
         val result = runCatching { parser.parse(n) }
             .getOrElse { ParseResult.Failed("ошибка парсера: ${it.javaClass.simpleName}") }
 
@@ -84,7 +108,7 @@ class Pipeline(
             }
             is ParseResult.Parsed -> {
                 val tx = result.tx
-                val key = sourceKey(kind, n.packageName)
+                val key = if (kind == null) RECEIPT_SOURCE else sourceKey(kind, n.packageName)
                 val new = TransactionEntity(
                     rawIds = listOf(raw.id),
                     source = key,

@@ -24,6 +24,9 @@ android {
         versionCode = buildNumber
         versionName = "1.0.$buildNumber" + if (beta) "-beta" else ""
         buildConfigField("boolean", "BETA", beta.toString())
+        // Нативные библиотеки (шифрование базы, распознавание текста) кладём только для 64-битных
+        // ARM-телефонов: других среди современных Android-телефонов нет, а APK выходит вдвое легче.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     // Постоянный ключ подписи приходит из окружения (секреты CI). Без него сборка
@@ -81,6 +84,7 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.sqlcipher)
+    implementation(libs.tesseract)
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit)

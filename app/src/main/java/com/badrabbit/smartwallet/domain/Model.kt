@@ -16,6 +16,13 @@ enum class SourceKind(val title: String) {
 
 const val MANUAL_SOURCE = "MANUAL"
 
+/**
+ * Квитанция, которой поделились с приложением. Это не уведомление, но идёт тем же конвейером:
+ * хранится как исходник с таким «пакетом» и разбирается отдельным парсером.
+ */
+const val RECEIPT_PACKAGE = "receipt"
+const val RECEIPT_SOURCE = "RECEIPT:$RECEIPT_PACKAGE"
+
 /** Ключ источника в transactions.source: вид и пакет, например «BANK:kz.kaspi.mobile». */
 fun sourceKey(kind: SourceKind, packageName: String): String = "${kind.name}:$packageName"
 
