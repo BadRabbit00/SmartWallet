@@ -84,6 +84,8 @@ fun MoneyScreen(vm: WalletViewModel, onBack: () -> Unit) {
     var editPlan by remember { mutableStateOf<PlanEntity?>(null) }
     var receive by remember { mutableStateOf<PlanEntity?>(null) }
     BackHandler(onBack = onBack)
+    val sources by vm.settings.sources.collectAsStateWithLifecycle()
+    val banks = sources.filter { it.kind == com.badrabbit.smartwallet.domain.SourceKind.BANK }
     val context = androidx.compose.ui.platform.LocalContext.current
     var canNotify by remember { mutableStateOf(Reminders.allowed(context)) }
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canNotify = it }
@@ -135,7 +137,7 @@ fun MoneyScreen(vm: WalletViewModel, onBack: () -> Unit) {
                     a.balanceMinor?.let { Text(tenge(it), style = EvaType.Num) }
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                    EvaButton("Добавить счёт", { editAccount = AccountState(AccountEntity(name = "", kind = AccountKind.BANK), null) }, icon = "add")
+                    EvaButton("Добавить счёт", { editAccount = AccountState(AccountEntity(name = "", kind = AccountKind.BANK, packageName = banks.firstOrNull()?.packageName), null) }, icon = "add")
                 }
             }
         }
@@ -180,7 +182,7 @@ fun MoneyScreen(vm: WalletViewModel, onBack: () -> Unit) {
     }
 
     editAccount?.let { a ->
-        AccountDialog(a, { editAccount = null }, { acc, balance -> vm.saveAccount(acc, balance); editAccount = null }, { vm.deleteAccount(a.account); editAccount = null })
+        AccountDialog(a, banks, { editAccount = null }, { acc, balance -> vm.saveAccount(acc, balance); editAccount = null }, { vm.deleteAccount(a.account); editAccount = null })
     }
     editPlan?.let { p -> PlanDialog(p, today, { editPlan = null }, { vm.savePlan(it); editPlan = null }, { vm.deletePlan(p); editPlan = null }) }
     receive?.let { p ->
@@ -206,48 +208,11 @@ private fun PlanRows(items: List<PlanState>, today: LocalDate, onClick: (PlanSta
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(p.plan.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tenge(p.plan.amountMinor), style = EvaType.Num, color = if (p.plan.type.isIncome) Eva.Fg3 else Eva.Fg2)
+                Text(if (p.plan.type.isIncome) tenge(p.plan.amountMinor) else planProgress(p), style = EvaType.Num, color = if (p.plan.type.isIncome) Eva.Fg3 else Eva.Fg2)
                 if (p.open) dueTag(p.date, today)?.let { (text, kind) -> EvaTag(text, kind = kind) }
             }
         }
         action(p)
-    }
-}
-
-@Composable
-private fun AccountDialog(state: AccountState, onDismiss: () -> Unit, onSave: (AccountEntity, Long?) -> Unit, onDelete: () -> Unit) {
-    val initial = state.account
-    var name by remember { mutableStateOf(initial.name) }
-    var balance by remember { mutableStateOf("") }
-    var confirmDelete by remember { mutableStateOf(false) }
-    val entered = AmountParser.parseNumber(balance.trim())
-    val balanceOk = balance.isBlank() || entered != null
-
-    EvaDialog(
-        if (initial.id == 0L) "Новый счёт" else "Счёт", onDismiss,
-        actions = {
-            if (initial.id != 0L) EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
-            EvaButton("Отмена", onDismiss, kind = Btn.Text)
-            EvaButton("Сохранить", enabled = name.isNotBlank() && balanceOk, kind = Btn.Pri, onClick = {
-                onSave(initial.copy(name = name.trim()), if (initial.id == 0L) entered ?: 0 else entered)
-            })
-        },
-    ) {
-        EvaField("Название", name, { name = it })
-        EvaField(
-            "Сколько на нём сейчас, ₸", balance, { balance = it }, keyboard = KeyboardType.Decimal, bad = !balanceOk,
-            placeholder = state.balanceMinor?.let { amountInput(it) },
-            hint = if (initial.id == 0L) "С этой суммы приложение начнёт считать само" else "Пусто — оставить как есть. Новая сумма заменит расчёт: дальше считаем от неё",
-        )
-        if (initial.kind == AccountKind.BANK && initial.id != 0L) {
-            Text("Остаток приложение считает само по операциям. То, что пишет банк, используется только для сверки.", style = EvaType.Xs, color = Eva.Fg3)
-        }
-    }
-    if (confirmDelete) {
-        EvaConfirm(
-            "Удалить «${initial.name}»?", "Операции останутся в ленте, но окажутся без счёта.",
-            confirm = "Удалить", dismiss = "Оставить", onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false },
-        )
     }
 }
 
@@ -259,6 +224,11 @@ private fun PlanDialog(initial: PlanEntity, today: LocalDate, onDismiss: () -> U
     var inDays by remember { mutableStateOf(initial.dueDay?.let { (it - today.toEpochDay()).coerceAtLeast(0).toString() }.orEmpty()) }
     var who by remember { mutableStateOf(initial.merchantKey.orEmpty()) }
     val amountMinor = AmountParser.parseNumber(amount.trim())?.takeIf { it > 0 }
+    var variable by remember { mutableStateOf(initial.variable) }
+    var max by remember { mutableStateOf(initial.maxMinor?.let { amountInput(it) }.orEmpty()) }
+    val maxMinor = AmountParser.parseNumber(max.trim())
+    val maxOk = !variable || max.isBlank() || (maxMinor != null && amountMinor != null && maxMinor >= amountMinor)
+    val mandatory = initial.type == PlanType.MANDATORY
     val once = initial.type == PlanType.EXPECTED
     val dayNum = day.toIntOrNull()?.takeIf { it in 1..31 }
     val dayOk = if (once) inDays.toLongOrNull() != null else if (initial.type == PlanType.SALARY) dayNum != null else day.isBlank() || dayNum != null
@@ -268,18 +238,36 @@ private fun PlanDialog(initial: PlanEntity, today: LocalDate, onDismiss: () -> U
         actions = {
             if (initial.id != 0L) EvaButton("Удалить", onDelete, kind = Btn.Text, icon = "delete")
             EvaButton("Отмена", onDismiss, kind = Btn.Text)
-            EvaButton("Сохранить", enabled = name.isNotBlank() && amountMinor != null && dayOk, kind = Btn.Pri, onClick = {
+            EvaButton("Сохранить", enabled = name.isNotBlank() && amountMinor != null && dayOk && maxOk, kind = Btn.Pri, onClick = {
                 onSave(
                     initial.copy(
                         name = name, amountMinor = amountMinor!!, dayOfMonth = if (once) null else dayNum,
                         dueDay = if (once) today.toEpochDay() + inDays.toLong() else null, merchantKey = who.ifBlank { null },
+                        variable = mandatory && variable, maxMinor = maxMinor.takeIf { mandatory && variable && max.isNotBlank() },
                     ),
                 )
             })
         },
     ) {
         EvaField(if (once) "Кто и за что" else "Название", name, { name = it }, placeholder = if (once) "Вернут долг" else null)
-        EvaField("Сумма, ₸", amount, { amount = it }, keyboard = KeyboardType.Decimal, bad = amount.isNotEmpty() && amountMinor == null)
+        if (mandatory) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Сумма меняется")
+                    Text("Как коммуналка: каждый месяц по-разному", style = EvaType.Xs, color = Eva.Fg3)
+                }
+                EvaToggle(variable, { variable = it })
+            }
+        }
+        if (mandatory && variable) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                EvaField("От, ₸", amount, { amount = it }, Modifier.weight(1f), keyboard = KeyboardType.Decimal, bad = amount.isNotEmpty() && amountMinor == null)
+                EvaField("До, ₸", max, { max = it }, Modifier.weight(1f), keyboard = KeyboardType.Decimal, bad = !maxOk)
+            }
+            Text("Пока платёж не внесён, откладывается «до», а если оно не указано — «от». Платёж закрывается, когда внесено не меньше «от».", style = EvaType.Xs, color = Eva.Fg3)
+        } else {
+            EvaField("Сумма, ₸", amount, { amount = it }, keyboard = KeyboardType.Decimal, bad = amount.isNotEmpty() && amountMinor == null)
+        }
         if (once) {
             EvaField(
                 "Через сколько дней ждём", inDays, { v -> inDays = v.filter { it.isDigit() }.take(3) }, keyboard = KeyboardType.Number, bad = !dayOk,
@@ -292,7 +280,8 @@ private fun PlanDialog(initial: PlanEntity, today: LocalDate, onDismiss: () -> U
             )
             EvaField(
                 if (initial.type == PlanType.SALARY) "От кого приходит" else "Кому платим", who, { who = it },
-                hint = "Как в ленте. Тогда приложение само заметит, что " + (if (initial.type == PlanType.SALARY) "зарплата пришла" else "платёж прошёл") + ". Можно не заполнять",
+                hint = if (initial.type == PlanType.SALARY) "Как в ленте. Тогда приложение само заметит, что зарплата пришла. Можно не заполнять"
+                else "Как в ленте. Покупки у этого получателя засчитаются сами; перевод человеку — только когда отметишь его сам. Можно не заполнять",
             )
         }
     }

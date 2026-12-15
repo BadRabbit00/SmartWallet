@@ -44,6 +44,7 @@ object Deduplicator {
             accountId = primary.accountId ?: secondary.accountId,
             toAccountId = primary.toAccountId ?: secondary.toAccountId,
             availableMinor = primary.availableMinor ?: secondary.availableMinor,
+            planId = existing.planId ?: new.planId,
         )
     }
 }

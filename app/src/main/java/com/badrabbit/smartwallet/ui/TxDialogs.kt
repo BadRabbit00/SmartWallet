@@ -129,6 +129,9 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
     var rememberFor by remember { mutableStateOf<CategoryEntity?>(null) }
     val sources by vm.settings.sources.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val moneyState by vm.money.collectAsStateWithLifecycle()
+    var purpose by remember { mutableStateOf(false) }
+    val linked = moneyState.mandatory.firstOrNull { it.plan.id == tx.planId }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -154,6 +157,7 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
                 tx.cardMask?.let { EvaTag("карта •• $it") }
                 EvaTag(tx.mergedSources.joinToString(" + ") { sourceLabel(it, sources) })
                 accounts.firstOrNull { it.id == tx.accountId }?.let { EvaTag("счёт: ${it.name}") }
+                linked?.let { EvaTag("в счёт: ${it.plan.name}", kind = TagKind.Soon) }
                 tx.merchantKey?.let { EvaTag("ключ: $it") }
             }
             tx.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = Eva.Fg2, style = EvaType.S) }
@@ -172,13 +176,25 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
 
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
                 if (tx.kind.isIncome) EvaButton("Это зарплата", { vm.planFromTx(tx, PlanType.SALARY); onDismiss() }, kind = Btn.Text)
-                else if (tx.kind.balanceSign < 0 && !tx.kind.movesBetweenAccounts) EvaButton("Обязательный", { vm.planFromTx(tx, PlanType.MANDATORY); onDismiss() }, kind = Btn.Text)
+                else if (tx.kind.balanceSign < 0 && !tx.kind.movesBetweenAccounts) EvaButton("Обязательный платёж", { purpose = true }, kind = Btn.Text)
                 EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
                 EvaButton("Изменить", { editing = true }, icon = "edit")
             }
         }
     }
 
+    if (purpose) {
+        EvaDialog(
+            "В счёт какого платежа?", { purpose = false },
+            actions = {
+                if (tx.planId != null) EvaButton("Снять отметку", { vm.setPurpose(tx.id, null); purpose = false }, kind = Btn.Text)
+                EvaButton("Новый из этой операции", { vm.planFromTx(tx, PlanType.MANDATORY); purpose = false; onDismiss() }, kind = Btn.Text)
+            },
+        ) {
+            Text("Операция пойдёт в счёт выбранного платежа. Платёж можно вносить частями: он закроется, когда наберётся вся сумма.", style = EvaType.S, color = Eva.Fg2)
+            PurposeList(moneyState.mandatory, tx) { vm.setPurpose(tx.id, it); purpose = false; onDismiss() }
+        }
+    }
     if (editing) {
         TxEditor(initial = tx, raw = null, categories = categories, accounts = accounts, onDismiss = { editing = false }) {
             vm.saveTransaction(it); editing = false; onDismiss()

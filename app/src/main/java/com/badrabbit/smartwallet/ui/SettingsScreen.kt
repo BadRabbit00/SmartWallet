@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,9 @@ private fun RowScope.Label(title: String, hint: String? = null) {
 @Composable
 private fun Note(text: String) = Text(text, Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = EvaType.Xs, color = Eva.Fg3)
 
+/** Разделы настроек: вкладки сверху вместо одного длинного списка. */
+private enum class SettingsTab(val title: String) { GENERAL("Общее"), BANKS("Банки и карты"), DATA("Данные") }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Boolean, onOpenAccess: () -> Unit, onBattery: () -> Unit) {
@@ -62,14 +66,17 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
     var editSource by remember { mutableStateOf<SourceConfig?>(null) }
     val today = remember { LocalDate.now(ALMATY) }
+    var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
 
     val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportCsv) }
     val samples = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { it?.let(vm::exportRawSamples) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
         item { PageTitle("Настройки") }
+        item { EvaTabs(SettingsTab.entries, tab, { it.title }) { tab = it } }
+        if (tab == SettingsTab.BANKS) item { BanksSettings(vm) }
 
-        item {
+        if (tab == SettingsTab.GENERAL) item {
             Column {
                 SegHeader("Сервис")
                 SegRow(0, 2) {
@@ -97,7 +104,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             }
         }
 
-        item {
+        if (tab == SettingsTab.BANKS) item {
             Column {
                 SegHeader("Источники", count = sources.count { it.enabled }.toString(), aside = "белый список")
                 if (sources.isEmpty()) EmptyRow("Источников нет. Добавь приложение через поиск ниже.")
@@ -116,7 +123,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             }
         }
 
-        item {
+        if (tab == SettingsTab.BANKS) item {
             EvaCard(title = "Найти приложение банка", aside = if (discovering) "осталось ${((discoveryUntil - service.now) / 60_000 + 1)} мин" else null) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -147,7 +154,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             }
         }
 
-        item {
+        if (tab == SettingsTab.GENERAL) item {
             Column {
                 SegHeader("Учёт")
                 SegRow(0, 2) {
@@ -168,7 +175,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             }
         }
 
-        item {
+        if (tab == SettingsTab.GENERAL) item {
             Column {
                 SegHeader("Безопасность")
                 SegRow(0, 2) {
@@ -201,7 +208,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             }
         }
 
-        item {
+        if (tab == SettingsTab.DATA) item {
             Column {
                 SegHeader("Данные")
                 SegRow(0, 3) {
@@ -225,7 +232,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             }
         }
 
-        if (BuildConfig.BETA) item {
+        if (BuildConfig.BETA && tab == SettingsTab.DATA) item {
             Column {
                 SegHeader("Отладка", aside = "только в бета-версии")
                 SegRow(0, if (state.debugMode) 2 else 1) {

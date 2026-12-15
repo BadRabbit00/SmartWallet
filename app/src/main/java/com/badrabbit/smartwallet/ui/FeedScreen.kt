@@ -61,13 +61,15 @@ fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> U
     val rows by vm.transactions.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val settings by vm.settings.state.collectAsStateWithLifecycle()
-    var card by rememberSaveable { mutableStateOf<String?>(null) }
+    var accountId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
     var categoryId by rememberSaveable { mutableStateOf<Long?>(null) }
     var openId by remember { mutableStateOf<Long?>(null) }
 
-    val cards = remember(rows) { rows.mapNotNull { it.tx.cardMask }.distinct().sorted() }
-    val shown = remember(rows, card, categoryId) {
-        rows.filter { (card == null || it.tx.cardMask == card) && (categoryId == null || it.tx.categoryId == categoryId) }
+    // Фильтр по счетам: банк не всегда пишет номер карты, а счёт у операции есть почти всегда.
+    val used = remember(rows, accounts) { rows.mapNotNull { it.tx.accountId }.toSet().let { ids -> accounts.filter { it.id in ids } } }
+    val shown = remember(rows, accountId, categoryId) {
+        rows.filter { (accountId == null || it.tx.accountId == accountId) && (categoryId == null || it.tx.categoryId == categoryId) }
     }
     val days = remember(shown) { shown.groupBy { dayOf(it.tx.occurredAt) }.toList() }
 
@@ -75,10 +77,10 @@ fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> U
         item { PageTitle("Лента") }
         item { ServiceStatus(service, settings.batteryPromptShown, onOpenAccess, onBattery) { vm.settings.setBatteryPromptShown() } }
         item { MoneyCard(moneyState, onMoney) }
-        if (cards.isNotEmpty() || categories.isNotEmpty()) item {
+        if (used.isNotEmpty() || categories.isNotEmpty()) item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EvaChip("Все", card == null && categoryId == null, { card = null; categoryId = null })
-                for (c in cards) EvaChip("•• $c", card == c, { card = if (card == c) null else c }, icon = "credit_card")
+                EvaChip("Все", accountId == null && categoryId == null, { accountId = null; categoryId = null })
+                for (a in used) EvaChip(a.name, accountId == a.id, { accountId = if (accountId == a.id) null else a.id }, icon = if (a.kind == com.badrabbit.smartwallet.domain.AccountKind.CASH) "payments" else "account_balance")
                 for (c in categories) EvaChip(c.name, categoryId == c.id, { categoryId = if (categoryId == c.id) null else c.id }, icon = c.icon)
             }
         }

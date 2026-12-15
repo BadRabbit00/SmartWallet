@@ -94,6 +94,30 @@ class MoneyTest {
         assertEquals(3_500_000L, compute(listOf(tx(4, 30_000, merchant = "ALSECO")), listOf(rent, phone.copy(doneDay = today.toEpochDay())), day = LocalDate.of(2027, 1, 2)).reservedMinor)
     }
 
+    @Test fun mandatoryPaymentIsPaidInPartsAndCanVary() {
+        // Постоянный платёж на 160 000 вносится частями по 40 000: откладывается остаток.
+        val food = PlanEntity(id = 1, type = PlanType.MANDATORY, name = "Заказ продуктов", amountMinor = 16_000_000, merchantKey = "МАМА")
+        fun part(day: Int, plan: Long? = 1) = tx(day, 40_000, TxKind.TRANSFER_OUT, merchant = "МАМА").copy(planId = plan)
+        // Перевод тому же человеку без отметки в счёт платежа не идёт.
+        assertEquals(16_000_000L, compute(listOf(part(2, plan = null)), listOf(food)).reservedMinor)
+        val two = compute(listOf(part(2), part(9)), listOf(food))
+        assertEquals(8_000_000L, two.reservedMinor)
+        assertEquals(8_000_000L, two.mandatory.single().paidMinor)
+        assertTrue(two.mandatory.single().open)
+        val all = compute(listOf(part(2), part(9), part(12), part(14)), listOf(food))
+        assertEquals(0L, all.reservedMinor)
+        assertEquals(false, all.mandatory.single().open)
+
+        // Меняющийся платёж: от 35 000 до 45 000. Откладывается верхний порог, закрывается на нижнем.
+        val rent = PlanEntity(id = 2, type = PlanType.MANDATORY, name = "Коммуналка", amountMinor = 3_500_000, variable = true, maxMinor = 4_500_000)
+        fun dad(tenge: Long) = tx(3, tenge, TxKind.TRANSFER_OUT, merchant = "ПАПА").copy(planId = 2)
+        assertEquals(4_500_000L, compute(emptyList(), listOf(rent)).reservedMinor)
+        assertEquals(2_500_000L, compute(listOf(dad(20_000)), listOf(rent)).reservedMinor)
+        assertEquals(0L, compute(listOf(dad(20_000), dad(20_000)), listOf(rent)).reservedMinor) // 40 000 ≥ «от» — оплачено
+        // Без верхнего порога откладывается нижний.
+        assertEquals(3_500_000L, compute(emptyList(), listOf(rent.copy(maxMinor = null))).reservedMinor)
+    }
+
     @Test fun noFreeMoneyWhenMandatoryIsBigger() {
         val s = compute(emptyList(), listOf(PlanEntity(id = 1, type = PlanType.MANDATORY, name = "Ипотека", amountMinor = 15_000_000)))
         assertEquals(0L, s.freeMinor)
@@ -178,6 +202,14 @@ class MoneyTest {
         val red = db.accountDao().all().single { it.product == "Kaspi Red" }
         assertEquals(4_500_000L, repo.moneyNow().accounts.first { it.account.id == red.id }.balanceMinor)
         assertEquals(0L, repo.moneyNow().accounts.first { it.account.id == kaspi.id }.discrepancyMinor)
+
+        // Карта запомнилась сама, когда уведомление кошелька склеилось с банковским.
+        assertEquals(kaspi.id, db.cardDao().byMask("1234")!!.accountId)
+        // Вторая карта заведена вручную на другой счёт: оплата через кошелёк по ней идёт туда,
+        // и банковское уведомление без названия продукта склеивается с ней, а не плодит новый счёт.
+        repo.saveCard(com.badrabbit.smartwallet.data.CardEntity(accountId = red.id, name = "Kaspi Red", mask = "7777"))
+        pipeline.ingest(raw(WALLET, "Shop", "900,00 ₸ с карты ••7777", at = now + 80 * 60_000, key = "h", channel = PURCHASES))
+        assertEquals(red.id, db.transactionDao().all().last().accountId)
 
         // Зарплата наличными: «Получено» с записью в наличные.
         repo.savePlan(PlanEntity(type = PlanType.SALARY, name = "Подработка", amountMinor = 5_000_000, dayOfMonth = 10))

@@ -41,6 +41,15 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
 
     val accounts: Flow<List<AccountEntity>> = accountDao.observeAll()
     val plans: Flow<List<PlanEntity>> = planDao.observeAll()
+    val cards: Flow<List<CardEntity>> = db.cardDao().observeAll()
+
+    /** Карта привязывает последние 4 цифры к счёту. Старые операции с этой картой переносятся на её счёт. */
+    suspend fun saveCard(card: CardEntity) = db.withTransaction {
+        db.cardDao().upsert(card.copy(name = card.name.trim()))
+        txDao.setAccountForCard(card.mask, card.accountId)
+    }
+
+    suspend fun deleteCard(card: CardEntity) = db.cardDao().delete(card)
 
     /** Деньги на сегодня: остатки, обязательное, свободное и ожидаемое. */
     val money: Flow<MoneyState> = combine(transactions, categories, accounts, plans, settings.state) { rows, cats, accs, plans, s ->
@@ -73,6 +82,7 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
     suspend fun deleteAccount(account: AccountEntity) = db.withTransaction {
         txDao.clearAccount(account.id)
         txDao.clearToAccount(account.id)
+        db.cardDao().deleteForAccount(account.id)
         accountDao.delete(account)
     }
 
@@ -92,7 +102,26 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
         else planDao.update(p)
     }
 
-    suspend fun deletePlan(plan: PlanEntity) = planDao.delete(plan)
+    suspend fun deletePlan(plan: PlanEntity) = db.withTransaction {
+        txDao.clearPlan(plan.id)
+        planDao.delete(plan)
+    }
+
+    /** Операция прошла в счёт обязательного платежа [planId]; null — снять отметку. */
+    suspend fun setPurpose(txId: Long, planId: Long?) = txDao.setPlan(txId, planId)
+
+    /** Обязательный платёж из операции: запоминаем получателя, сумму и число, сама операция идёт в его счёт. */
+    suspend fun planFromTx(tx: TransactionEntity, type: PlanType) = db.withTransaction {
+        val id = planDao.insert(
+            PlanEntity(
+                type = type, name = tx.merchantRaw?.ifBlank { null } ?: type.title, amountMinor = tx.amountMinor,
+                dayOfMonth = java.time.Instant.ofEpochMilli(tx.occurredAt).atZone(ALMATY).dayOfMonth, merchantKey = tx.merchantKey, accountId = tx.accountId,
+            ),
+        )
+        if (type == PlanType.MANDATORY) txDao.setPlan(tx.id, id)
+    }
+
+    suspend fun transaction(id: Long): TransactionEntity? = txDao.byId(id)
 
     /**
      * «Оплачено» или «Получено». Если указан счёт [toAccountId], поступление записывается на него

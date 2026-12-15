@@ -5,6 +5,7 @@ import com.badrabbit.smartwallet.data.CategoryEntity
 import com.badrabbit.smartwallet.data.PlanEntity
 import com.badrabbit.smartwallet.data.TransactionEntity
 import com.badrabbit.smartwallet.domain.PlanType
+import com.badrabbit.smartwallet.domain.TxKind
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -25,7 +26,15 @@ data class AccountState(
  * План на сегодня. Для обязательного платежа [open] — ещё не оплачен в этом месяце, [date] — срок.
  * Для зарплаты и ожидаемого поступления [date] — когда ждём; такие всегда [open].
  */
-data class PlanState(val plan: PlanEntity, val date: LocalDate?, val open: Boolean)
+data class PlanState(
+    val plan: PlanEntity,
+    val date: LocalDate?,
+    val open: Boolean,
+    /** Уже внесено в этом месяце (платёж можно вносить частями). */
+    val paidMinor: Long = 0,
+    /** Сколько ещё отложено под этот платёж; для поступлений — сколько ждём. */
+    val leftMinor: Long = plan.amountMinor,
+)
 
 /** Сколько ещё отложено под обязательную категорию до конца месяца. */
 data class CategoryReserve(val category: CategoryEntity, val reserveMinor: Long)
@@ -93,10 +102,14 @@ object Money {
         val end = Budget.periodEnd(start, startDay)
         val date = plan.dayOfMonth?.let { d -> dayIn(start, d).takeIf { it >= start } ?: dayIn(start.plusMonths(1), d) }
         val marked = plan.doneDay != null && plan.doneDay >= start.toEpochDay()
-        val paid = marked || plan.merchantKey != null && txs.any {
-            it.merchantKey == plan.merchantKey && it.kind.balanceSign < 0 && it.occurredAt >= ms(start) && it.occurredAt < ms(end)
-        }
-        return PlanState(plan, date, !paid)
+        // В счёт платежа идут операции, отмеченные вручную, и покупки у того же получателя.
+        // Перевод человеку сам не засчитывается: папе можно перевести и не за коммуналку.
+        val paid = txs.filter { it.occurredAt >= ms(start) && it.occurredAt < ms(end) && it.currency == KZT && it.kind.balanceSign < 0 }
+            .filter { it.planId == plan.id || it.planId == null && plan.merchantKey != null && it.merchantKey == plan.merchantKey && it.kind != TxKind.TRANSFER_OUT }
+            .sumOf { it.amountMinor }
+        // Платёж закрыт, когда внесена вся сумма; при меняющейся сумме — когда внесён нижний порог.
+        val open = !marked && paid < plan.amountMinor
+        return PlanState(plan, date, open, paid, if (open) (plan.targetMinor - paid).coerceAtLeast(0) else 0)
     }
 
     /** Ближайшее поступление, которое ещё не пришло. */
@@ -138,7 +151,7 @@ object Money {
             val base = c.limitMinor ?: Budget.suggestLimit(Budget.averages(rows, c.id, today, transferOutIsSpending)) ?: 0
             CategoryReserve(c, (base - (spent[c.id] ?: 0)).coerceAtLeast(0))
         }
-        val reserved = mandatory.filter { it.open }.sumOf { it.plan.amountMinor } + reserves.sumOf { it.reserveMinor }
+        val reserved = mandatory.sumOf { it.leftMinor } + reserves.sumOf { it.reserveMinor }
 
         val incomes = plans.filter { it.type.isIncome }.map { incomeState(it, txs, today) }.sortedBy { it.date }
         val left = total - reserved

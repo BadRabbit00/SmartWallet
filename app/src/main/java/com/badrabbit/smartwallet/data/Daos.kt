@@ -96,6 +96,15 @@ interface TransactionDao {
     @Query("UPDATE transactions SET account_id = NULL WHERE account_id = :accountId")
     suspend fun clearAccount(accountId: Long)
 
+    @Query("UPDATE transactions SET account_id = :accountId WHERE card_mask = :mask AND is_manual = 0")
+    suspend fun setAccountForCard(mask: String, accountId: Long)
+
+    @Query("UPDATE transactions SET plan_id = :planId WHERE id = :id")
+    suspend fun setPlan(id: Long, planId: Long?)
+
+    @Query("UPDATE transactions SET plan_id = NULL WHERE plan_id = :planId")
+    suspend fun clearPlan(planId: Long)
+
     @Query("UPDATE transactions SET to_account_id = NULL WHERE to_account_id = :accountId")
     suspend fun clearToAccount(accountId: Long)
 
@@ -179,4 +188,25 @@ interface PlanDao {
 
     @Query("SELECT * FROM plans")
     suspend fun all(): List<PlanEntity>
+}
+
+@Dao
+interface CardDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(card: CardEntity): Long
+
+    @Delete
+    suspend fun delete(card: CardEntity)
+
+    @Query("DELETE FROM cards WHERE account_id = :accountId")
+    suspend fun deleteForAccount(accountId: Long)
+
+    @Query("SELECT * FROM cards ORDER BY account_id, id")
+    fun observeAll(): Flow<List<CardEntity>>
+
+    @Query("SELECT * FROM cards")
+    suspend fun all(): List<CardEntity>
+
+    @Query("SELECT * FROM cards WHERE mask = :mask")
+    suspend fun byMask(mask: String): CardEntity?
 }

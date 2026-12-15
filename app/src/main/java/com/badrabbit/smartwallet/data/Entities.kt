@@ -81,6 +81,8 @@ data class TransactionEntity(
     @ColumnInfo(name = "to_account_id") val toAccountId: Long? = null,
     /** Остаток из уведомления банка сразу после операции — только для сверки. */
     @ColumnInfo(name = "available_minor") val availableMinor: Long? = null,
+    /** Обязательный платёж, в счёт которого прошла эта операция. Один платёж можно вносить частями. */
+    @ColumnInfo(name = "plan_id") val planId: Long? = null,
 )
 
 /** Счёт в банке или наличные. Остаток приложение считает само: начальная сумма плюс операции после неё. */
@@ -96,9 +98,24 @@ data class AccountEntity(
      * поэтому и счёт свой. null — банк продукты в заголовке не называет.
      */
     val product: String? = null,
+    /** Номер счёта (ИИК). Нужен только для отчётности, можно не заполнять. */
+    val iban: String? = null,
     /** Сколько было на счёте в момент [openingAt]; null — ещё неизвестно. */
     @ColumnInfo(name = "opening_minor") val openingMinor: Long? = null,
     @ColumnInfo(name = "opening_at") val openingAt: Long = 0,
+)
+
+/**
+ * Карта: по ней операция находит свой счёт. Кошелёк пишет последние цифры карты, банк — название
+ * («Kaspi Gold»); карта знает и то и другое. На одном счёте может быть несколько карт.
+ */
+@Entity(tableName = "cards", indices = [Index("account_id"), Index(value = ["mask"], unique = true)])
+data class CardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "account_id") val accountId: Long,
+    val name: String,
+    /** Последние 4 цифры. */
+    val mask: String,
 )
 
 /** Обязательный платёж, зарплата или ожидаемое поступление. */
@@ -117,7 +134,16 @@ data class PlanEntity(
     @ColumnInfo(name = "account_id") val accountId: Long? = null,
     /** День, когда отметили вручную «оплачено» или «получено». */
     @ColumnInfo(name = "done_day") val doneDay: Long? = null,
-)
+    /**
+     * Сумма меняется от месяца к месяцу (коммуналка). Тогда [amountMinor] — нижний порог,
+     * [maxMinor] — верхний, если он известен.
+     */
+    @ColumnInfo(defaultValue = "0") val variable: Boolean = false,
+    @ColumnInfo(name = "max_minor") val maxMinor: Long? = null,
+) {
+    /** Сколько откладывать, пока не оплачено: верхний порог, а если его нет — нижний. */
+    val targetMinor: Long get() = if (variable) maxMinor ?: amountMinor else amountMinor
+}
 
 /** «Магазин → категория». */
 @Entity(
