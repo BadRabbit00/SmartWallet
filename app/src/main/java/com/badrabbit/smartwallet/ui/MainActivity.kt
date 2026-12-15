@@ -77,6 +77,8 @@ class MainActivity : FragmentActivity() {
 
     private val aiTestSaver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { it?.let(vm::exportAiTest) }
     internal fun saveAiTest(name: String) = aiTestSaver.launch(name)
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.importFiles(it) }
+    internal fun pickReceipts() = filePicker.launch(arrayOf("application/pdf", "image/*"))
     internal fun saveCsv(name: String) = csvSaver.launch(name)
     internal fun saveSamples(name: String) = samplesSaver.launch(name)
 
@@ -197,6 +199,9 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
     val activity = androidx.activity.compose.LocalActivity.current as MainActivity
     var tab by rememberSaveable { mutableStateOf(Tab.FEED) }
     var adding by remember { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf<com.badrabbit.smartwallet.data.TransactionEntity?>(null) }
     var showMoney by rememberSaveable { mutableStateOf(false) }
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -243,7 +248,18 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
             }
         },
         floatingActionButton = {
-            if (tab == Tab.FEED && !showMoney) EvaButton("Трата", { adding = true }, kind = Btn.Pri, icon = "add", large = true)
+            if (tab == Tab.FEED && !showMoney) {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (addMenu) {
+                        // Непрозрачная подложка: пункты лежат поверх ленты и должны читаться.
+                        val solid = Modifier.clip(Eva.RPill).background(Eva.SurfOver)
+                        EvaButton("ИИ", { addMenu = false; asking = true }, solid, icon = "auto_awesome", large = true)
+                        EvaButton("Из квитанции", { addMenu = false; activity.pickReceipts() }, solid, icon = "receipt_long", large = true)
+                        EvaButton("Вручную", { addMenu = false; adding = true }, solid, icon = "edit", large = true)
+                    }
+                    EvaButton(if (addMenu) "Закрыть" else "Добавить", { addMenu = !addMenu }, kind = Btn.Pri, icon = if (addMenu) "close" else "add", large = true)
+                }
+            }
         },
         bottomBar = { EvaNavBar(tab, pending) { tab = it; showMoney = false } },
     ) { padding ->
@@ -256,12 +272,19 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
                 Tab.CATEGORIES -> CategoriesScreen(vm)
                 Tab.SETTINGS -> SettingsScreen(vm, service, lockAvailable, onOpenAccess, onBattery)
             }
+            if (addMenu) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { addMenu = false })
         }
     }
 
     if (adding) {
         TxEditor(initial = null, raw = null, categories = categories, accounts = accounts, onDismiss = { adding = false }) {
             vm.saveTransaction(it); adding = false
+        }
+    }
+    if (asking) AiEntryDialog(vm, onDismiss = { asking = false }) { draft = it; asking = false }
+    draft?.let { d ->
+        TxEditor(initial = null, raw = null, categories = categories, accounts = accounts, draft = d, onDismiss = { draft = null }) {
+            vm.saveTransaction(it); draft = null
         }
     }
 }

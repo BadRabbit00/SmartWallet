@@ -119,6 +119,22 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
 
     fun exportAiTest(uri: Uri) = export(uri, "Результаты сохранены") { out -> aiTestReport.value?.write(out) }
 
+    /** Квитанции и выписки, выбранные из файлов: тот же путь, что и через «Поделиться». */
+    fun importFiles(uris: List<Uri>) = io {
+        val app = getApplication<Application>() as App
+        com.badrabbit.smartwallet.receipt.describe(uris.take(20).map { app.shareImport.import(it) })
+    }
+
+    /** Черновик операции из фразы. Ничего не сохраняет. */
+    suspend fun draftFromText(text: String): TransactionEntity? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val accounts = accounts.value
+        val categories = categories.value
+        val answer = if (ai.state() == com.badrabbit.smartwallet.ai.AiState.READY) {
+            ai.ask(com.badrabbit.smartwallet.parse.AiEntry.prompt(text, accounts, categories))
+        } else null
+        com.badrabbit.smartwallet.parse.AiEntry.draft(text, answer, accounts, categories, System.currentTimeMillis())
+    }
+
     private fun export(uri: Uri, done: String, write: suspend (java.io.Writer) -> Unit) = io(done) {
         val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
             ?: error("файл недоступен")

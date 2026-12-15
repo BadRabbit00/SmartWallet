@@ -178,4 +178,57 @@ class TemplateTest {
         val text = java.io.StringWriter().also { report.write(it) }.toString()
         assertTrue(text.contains("Ответ модели:") && text.contains("Запрос к модели"))
     }
+
+    /** Операция словами: ответ модели сверяется со списками счетов и категорий. */
+    @Test fun spokenNoteBecomesADraft() {
+        val entry = com.badrabbit.smartwallet.parse.AiEntry
+        val cash = com.badrabbit.smartwallet.data.AccountEntity(id = 1, name = "Наличные", kind = com.badrabbit.smartwallet.domain.AccountKind.CASH)
+        val gold = com.badrabbit.smartwallet.data.AccountEntity(id = 2, name = "Kaspi Gold", kind = com.badrabbit.smartwallet.domain.AccountKind.BANK)
+        val food = com.badrabbit.smartwallet.data.CategoryEntity(id = 7, name = "Продукты", icon = "shopping_cart", color = 3)
+        val accounts = listOf(cash, gold)
+        val cats = listOf(food)
+
+        assertEquals(1_000_000L, entry.quickAmount("друг закинул 10к"))
+        assertEquals(150_000L, entry.quickAmount("такси 1,5 тыс"))
+        assertEquals(100_000L, entry.quickAmount("потратил 1 000 тенге"))
+        assertNull(entry.quickAmount("купил воды"))
+
+        val prompt = entry.prompt("купил воды за 1000", accounts, cats)
+        assertTrue(prompt.contains("Наличные (cash)") && prompt.contains("Kaspi Gold") && prompt.contains("Продукты"))
+
+        val bought = entry.draft(
+            "потратил 1000 тенге наличкой в магазине, купил воды",
+            """{"type":"purchase","amount":"1000","currency":"KZT","account":"Наличные (cash)","to_account":"","who":"магазин","category":"Продукты","note":"вода"}""",
+            accounts, cats, 5L,
+        )!!
+        assertEquals(TxKind.PURCHASE, bought.kind)
+        assertEquals(100_000L, bought.amountMinor)
+        assertEquals(1L, bought.accountId)
+        assertEquals(7L, bought.categoryId)
+        assertEquals("вода", bought.note)
+        assertEquals(0L, bought.id)
+
+        // Отдал наличные, получил на карту: деньги перешли между своими счетами.
+        val swapped = entry.draft(
+            "отдал 10к наличной, а друг на каспи закинул",
+            """{"type": "own_transfer", "amount": 10000, "account": "Наличные", "to_account": "kaspi gold", "who": "друг"}""",
+            accounts, cats, 5L,
+        )!!
+        assertEquals(TxKind.OWN_TRANSFER, swapped.kind)
+        assertEquals(1_000_000L, swapped.amountMinor)
+        assertEquals(1L, swapped.accountId)
+        assertEquals(2L, swapped.toAccountId)
+
+        // Счёт, которого нет в списке, не подставляется; у покупки нет счёта «куда».
+        val unknown = entry.draft("кофе 800", """{"type":"purchase","amount":"800","account":"Сбер","to_account":"Kaspi Gold"}""", accounts, cats, 5L)!!
+        assertNull(unknown.accountId)
+        assertNull(unknown.toAccountId)
+
+        // Модель молчит: остаётся сумма из текста, сам текст уходит в заметку, счёт — наличные.
+        val silent = entry.draft("друг закинул 10к", null, accounts, cats, 5L)!!
+        assertEquals(1_000_000L, silent.amountMinor)
+        assertEquals("друг закинул 10к", silent.note)
+        assertEquals(1L, silent.accountId)
+        assertNull(entry.draft("купил воды", "ничего", accounts, cats, 5L))
+    }
 }

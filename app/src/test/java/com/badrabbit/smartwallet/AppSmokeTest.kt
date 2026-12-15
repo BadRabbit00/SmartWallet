@@ -126,6 +126,16 @@ class AppSmokeTest {
         rule.onAllNodesWithText("Лента").onFirst().assertExists()
         rule.onAllNodesWithText("MAGNUM CASH&CARRY ALMATY KZ").onFirst().assertExists()
         shot("1-feed")
+        // Плюс раскрывает три способа добавить операцию.
+        rule.onNodeWithText("Добавить").performClick()
+        rule.onNodeWithText("Вручную").assertExists()
+        rule.onNodeWithText("Из квитанции").assertExists()
+        shot("1-add-menu")
+        rule.onNodeWithText("ИИ").performClick()
+        rule.onNodeWithText("Записать словами").assertExists()
+        shot("1-add-ai")
+        rule.onNodeWithText("Отмена").performClick()
+        rule.onNodeWithText("Добавить").assertExists()
 
         rule.onNodeWithText("Свободные деньги").performClick()
         rule.onNodeWithText("Счета и наличные").assertExists()

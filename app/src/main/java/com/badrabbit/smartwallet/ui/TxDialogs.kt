@@ -242,28 +242,31 @@ fun TxEditor(
     accounts: List<AccountEntity> = emptyList(),
     /** Вид источника для пуша из «Неразобранного»; для ручной траты не нужен. */
     rawKind: SourceKind = SourceKind.BANK,
+    /** Черновик новой операции: поля заполнены заранее, но запись ещё не создана. */
+    draft: TransactionEntity? = null,
     onSave: (TransactionEntity) -> Unit,
 ) {
+    val seed = initial ?: draft
     val startMs = initial?.occurredAt ?: raw?.postTime ?: System.currentTimeMillis()
     val guess = remember(raw) { raw?.toDomain()?.body?.let { AmountParser.findAll(it).firstOrNull()?.money } }
-    var amount by remember { mutableStateOf(initial?.let { amountInput(it.amountMinor) } ?: guess?.let { amountInput(it.minor) } ?: "") }
-    var currency by remember { mutableStateOf(initial?.currency ?: guess?.currency ?: "KZT") }
-    var kind by remember { mutableStateOf(initial?.kind ?: TxKind.PURCHASE) }
-    var merchant by remember { mutableStateOf(initial?.merchantRaw.orEmpty()) }
-    var card by remember { mutableStateOf(initial?.cardMask.orEmpty()) }
+    var amount by remember { mutableStateOf(seed?.let { amountInput(it.amountMinor) } ?: guess?.let { amountInput(it.minor) } ?: "") }
+    var currency by remember { mutableStateOf(seed?.currency ?: guess?.currency ?: "KZT") }
+    var kind by remember { mutableStateOf(seed?.kind ?: TxKind.PURCHASE) }
+    var merchant by remember { mutableStateOf(seed?.merchantRaw.orEmpty()) }
+    var card by remember { mutableStateOf(seed?.cardMask.orEmpty()) }
     var day by remember { mutableStateOf(dayOf(startMs)) }
     var time by remember { mutableStateOf(timeText(startMs)) }
-    var categoryId by remember { mutableStateOf(initial?.categoryId) }
-    var note by remember { mutableStateOf(initial?.note.orEmpty()) }
+    var categoryId by remember { mutableStateOf(seed?.categoryId) }
+    var note by remember { mutableStateOf(seed?.note.orEmpty()) }
     var pickDate by remember { mutableStateOf(false) }
     var accountId by remember {
         mutableStateOf(
-            if (initial != null) initial.accountId
+            if (seed != null) seed.accountId
             else if (raw != null) accounts.firstOrNull { it.packageName == raw.packageName }?.id
             else accounts.firstOrNull { it.kind == AccountKind.CASH }?.id,
         )
     }
-    var toAccountId by remember { mutableStateOf(initial?.toAccountId) }
+    var toAccountId by remember { mutableStateOf(seed?.toAccountId) }
     fun accountName(id: Long?) = accounts.firstOrNull { it.id == id }?.name
 
     val amountMinor = AmountParser.parseNumber(amount.trim())?.takeIf { it > 0 }
@@ -272,7 +275,7 @@ fun TxEditor(
     val valid = amountMinor != null && parsedTime != null && cardOk
 
     EvaDialog(
-        if (initial != null) "Изменить операцию" else if (raw != null) "Внести вручную" else "Новая трата",
+        if (initial != null) "Изменить операцию" else if (draft != null) "Проверь операцию" else if (raw != null) "Внести вручную" else "Новая трата",
         onDismiss,
         actions = {
             EvaButton("Отмена", onDismiss, kind = Btn.Text)
