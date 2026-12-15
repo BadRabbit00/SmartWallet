@@ -63,6 +63,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var retention by remember(state.rawRetentionDays) { mutableStateOf(state.rawRetentionDays.toString()) }
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
     var editSource by remember { mutableStateOf<SourceConfig?>(null) }
+    var pickApp by remember { mutableStateOf(false) }
     val today = remember { LocalDate.now(ALMATY) }
     var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
 
@@ -115,6 +116,9 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                         }
                     }
                     EvaToggle(s.enabled, { vm.settings.setSourceEnabled(s.packageName, it) })
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                    EvaButton("Выбрать приложение", { pickApp = true }, icon = "add")
                 }
                 Note("Нажми на источник, чтобы изменить вид разбора, канал или удалить его. Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
             }
@@ -256,6 +260,14 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         }
 
         item { Note("Версия ${BuildConfig.VERSION_NAME}") }
+    }
+
+    if (pickApp) {
+        AppPickerDialog(
+            known = sources.map { it.packageName }.toSet(),
+            onDismiss = { pickApp = false },
+            onPick = { pickApp = false; editSource = SourceConfig(it.packageName, it.label, true) },
+        )
     }
 
     editSource?.let { src ->

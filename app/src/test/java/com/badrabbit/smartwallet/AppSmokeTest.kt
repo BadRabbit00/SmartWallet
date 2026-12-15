@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import com.badrabbit.smartwallet.data.AppDatabase
@@ -146,6 +147,13 @@ class AppSmokeTest {
         rule.onNodeWithText("Банки и карты").performClick()
         rule.onAllNodesWithText("Kaspi Gold").onFirst().assertExists()
         shot("7-settings-banks")
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+            .performScrollToNode(androidx.compose.ui.test.hasText("Выбрать приложение"))
+        rule.onNodeWithText("Выбрать приложение").performClick()
+        rule.onNodeWithText("Поиск").assertExists()
+        shot("7-settings-app-picker")
+        rule.onNodeWithText("Закрыть").performClick()
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToIndex(0)
         rule.onNodeWithText("Данные").performClick()
 
         // Режим отладки есть только в бета-сборке; локальная сборка по умолчанию бета.
