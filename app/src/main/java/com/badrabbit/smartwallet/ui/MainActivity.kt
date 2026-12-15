@@ -209,7 +209,7 @@ private fun EvaNavBar(current: Tab, pending: Int, onSelect: (Tab) -> Unit) {
 
 /** Как экран уходит на задний план под меню «плюса»: размытие в dp и доля затемнения. */
 internal object AddMenuStyle {
-    var blur = 13
+    var blur = 4
     var dim = 0f
 }
 
