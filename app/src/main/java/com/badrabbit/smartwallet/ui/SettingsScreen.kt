@@ -1,7 +1,5 @@
 package com.badrabbit.smartwallet.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -68,8 +66,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     val today = remember { LocalDate.now(ALMATY) }
     var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
 
-    val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportCsv) }
-    val samples = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { it?.let(vm::exportRawSamples) }
+    val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
         item { PageTitle("Настройки") }
@@ -213,11 +210,11 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                 SegHeader("Данные")
                 SegRow(0, 3) {
                     Label("Экспорт в CSV", "Все операции одним файлом, место выбираешь сам")
-                    EvaButton("Сохранить", { csv.launch("wallet-$today.csv") }, icon = "download")
+                    EvaButton("Сохранить", { activity?.saveCsv("wallet-$today.csv") }, icon = "download")
                 }
                 SegRow(1, 3) {
                     Label("Образцы пушей", "Исходные уведомления для доработки разбора. В файле есть суммы и названия магазинов")
-                    EvaButton("Сохранить", { samples.launch("push-samples-$today.jsonl") }, icon = "download")
+                    EvaButton("Сохранить", { activity?.saveSamples("push-samples-$today.jsonl") }, icon = "download")
                 }
                 SegRow(2, 3) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {

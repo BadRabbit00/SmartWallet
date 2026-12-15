@@ -93,6 +93,26 @@ class AppSmokeTest {
         app.repository.savePlan(plan(com.badrabbit.smartwallet.domain.PlanType.EXPECTED, "Вернут долг", 20_000, due = today.plusDays(9).toEpochDay()))
     }
 
+    /** Файл сохраняет сама активность: экран настроек к этому моменту уже скрыт блокировкой. */
+    @Test fun samplesAreWrittenAfterThePickerReturns() {
+        seed()
+        val activity = rule.activity
+        val shadow = org.robolectric.Shadows.shadowOf(activity)
+        rule.runOnUiThread { activity.saveSamples("push-samples.jsonl") }
+        val request = shadow.nextStartedActivityForResult
+        val uri = android.net.Uri.parse("content://test/push-samples.jsonl")
+        val out = java.io.ByteArrayOutputStream()
+        org.robolectric.Shadows.shadowOf(activity.contentResolver).registerOutputStream(uri, out)
+        rule.runOnUiThread {
+            shadow.receiveResult(request.intent, android.app.Activity.RESULT_OK, android.content.Intent().setData(uri))
+        }
+        val deadline = System.currentTimeMillis() + 10_000
+        while (out.size() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(50)
+        val lines = out.toString(Charsets.UTF_8).trim().lines()
+        org.junit.Assert.assertTrue("файл пустой", lines.size >= 3)
+        org.junit.Assert.assertTrue(lines.all { it.startsWith("{\"package\":") && it.endsWith("}") })
+    }
+
     @Test fun allScreensOpenWithRealData() {
         seed()
         rule.onAllNodesWithText("Лента").onFirst().assertExists()
