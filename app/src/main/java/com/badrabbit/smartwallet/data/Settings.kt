@@ -37,6 +37,7 @@ class Settings(context: Context) {
         val rawRetentionDays: Int,
         val lastPushAt: Long,
         val batteryPromptShown: Boolean,
+        val debugMode: Boolean,
     )
 
     /**
@@ -66,6 +67,7 @@ class Settings(context: Context) {
     fun setLockEnabled(v: Boolean) = update { putBoolean(K_LOCK, v) }
     fun setRawRetentionDays(v: Int) = update { putInt(K_RETENTION, v.coerceIn(1, 3650)) }
     fun setLastPushAt(v: Long) = update { putLong(K_LAST_PUSH, v) }
+    fun setDebugMode(v: Boolean) = update { putBoolean(K_DEBUG, v) }
     fun setBatteryPromptShown() = update { putBoolean(K_BATTERY, true) }
 
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
@@ -79,6 +81,7 @@ class Settings(context: Context) {
         rawRetentionDays = prefs.getInt(K_RETENTION, DEFAULT_RETENTION_DAYS),
         lastPushAt = prefs.getLong(K_LAST_PUSH, 0),
         batteryPromptShown = prefs.getBoolean(K_BATTERY, false),
+        debugMode = prefs.getBoolean(K_DEBUG, false),
     )
 
     private fun loadSources(): List<SourceConfig> {
@@ -112,6 +115,7 @@ class Settings(context: Context) {
         private const val K_RETENTION = "raw_retention_days"
         private const val K_LAST_PUSH = "last_push_at"
         private const val K_BATTERY = "battery_prompt_shown"
+        private const val K_DEBUG = "debug_mode"
 
         /**
          * Стартовый набор при первой установке. Это обычные записи списка: их можно менять и удалять,
