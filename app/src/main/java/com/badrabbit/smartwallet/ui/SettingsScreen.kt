@@ -1,0 +1,272 @@
+package com.badrabbit.smartwallet.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badrabbit.smartwallet.data.SourceConfig
+import com.badrabbit.smartwallet.domain.SourceKind
+import com.badrabbit.smartwallet.pipeline.ALMATY
+import com.badrabbit.smartwallet.service.Discovery
+import java.time.LocalDate
+
+/** Заголовок и пояснение строки настроек. */
+@Composable
+private fun RowScope.Label(title: String, hint: String? = null) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title)
+        if (hint != null) Text(hint, style = EvaType.Xs, color = Eva.Fg3)
+    }
+}
+
+@Composable
+private fun Note(text: String) = Text(text, Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = EvaType.Xs, color = Eva.Fg3)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Boolean, onOpenAccess: () -> Unit, onBattery: () -> Unit) {
+    val sources by vm.settings.sources.collectAsStateWithLifecycle()
+    val state by vm.settings.state.collectAsStateWithLifecycle()
+    val rawCount by vm.rawCount.collectAsStateWithLifecycle()
+    val discoveryUntil by Discovery.until.collectAsStateWithLifecycle()
+    val seen by Discovery.seen.collectAsStateWithLifecycle()
+    val discovering = discoveryUntil > service.now
+    var retention by remember(state.rawRetentionDays) { mutableStateOf(state.rawRetentionDays.toString()) }
+    var confirmReparse by remember { mutableStateOf<Int?>(null) }
+    var editSource by remember { mutableStateOf<SourceConfig?>(null) }
+    val today = remember { LocalDate.now(ALMATY) }
+
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportCsv) }
+    val samples = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { it?.let(vm::exportRawSamples) }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
+        item { PageTitle("Настройки") }
+
+        item {
+            Column {
+                SegHeader("Сервис")
+                SegRow(0, 2) {
+                    Sym(if (service.connected) "check_circle" else if (service.accessGranted) "autorenew" else "notifications_off", size = 24, tint = if (service.connected) Eva.Ok else Eva.WarnFill)
+                    Label(
+                        when {
+                            !service.accessGranted -> "Нет доступа к уведомлениям"
+                            service.connected -> "Работает"
+                            else -> "Запускается"
+                        },
+                        when {
+                            !service.accessGranted -> "Траты не записываются"
+                            service.lastPushAt == 0L -> "Уведомлений ещё не было"
+                            else -> "Последний пуш ${ago(service.lastPushAt, service.now)}"
+                        },
+                    )
+                    EvaButton("Доступ", onOpenAccess)
+                }
+                SegRow(1, 2) {
+                    Sym(if (service.batteryExempt) "check_circle" else "warning", size = 24, tint = if (service.batteryExempt) Eva.Ok else Eva.WarnFill)
+                    Label("Работа в фоне", if (service.batteryExempt) "Разрешена" else "Не разрешена: система может усыпить сервис")
+                    if (!service.batteryExempt) EvaButton("Разрешить", onBattery)
+                }
+                Note("Пуши банков можно сделать беззвучными, но не блокируй их: заблокированные сервис не увидит.")
+            }
+        }
+
+        item {
+            Column {
+                SegHeader("Источники", count = sources.count { it.enabled }.toString(), aside = "белый список")
+                if (sources.isEmpty()) EmptyRow("Источников нет. Добавь приложение через поиск ниже.")
+                SegList(sources, onClick = { editSource = it }) { s ->
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.packageName, style = EvaType.Xs, color = Eva.Fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            EvaTag(s.kind.title)
+                            s.channelPrefix?.let { EvaTag("канал: $it") }
+                        }
+                    }
+                    EvaToggle(s.enabled, { vm.settings.setSourceEnabled(s.packageName, it) })
+                }
+                Note("Нажми на источник, чтобы изменить вид разбора, канал или удалить его. Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
+            }
+        }
+
+        item {
+            EvaCard(title = "Найти приложение банка", aside = if (discovering) "осталось ${((discoveryUntil - service.now) / 60_000 + 1)} мин" else null) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "На 10 минут покажу уведомления всех приложений — соверши оплату и добавь нужное в источники. " +
+                            "Этот список живёт только в памяти и на диск не пишется.",
+                        style = EvaType.S, color = Eva.Fg2,
+                    )
+                    if (discovering) {
+                        if (seen.isEmpty()) Text("Жду уведомлений", color = Eva.Fg3)
+                        for (n in seen.distinctBy { it.packageName to it.title to it.text }.take(40)) {
+                            val known = sources.any { it.packageName == n.packageName }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(n.packageName, style = EvaType.Xs, color = Eva.PriText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(listOfNotNull(n.title, n.text).joinToString(" · "), style = EvaType.S, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    n.channelId?.let { Text("канал: $it", style = EvaType.Xs, color = Eva.Fg3) }
+                                }
+                                if (known) EvaTag("в списке")
+                                else EvaButton("Добавить", { editSource = SourceConfig(n.packageName, n.packageName.substringAfterLast('.'), true) })
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        if (discovering) EvaButton("Остановить", { Discovery.stop() })
+                        else EvaButton("Показать всё за 10 минут", { Discovery.start() }, enabled = service.accessGranted, icon = "search")
+                    }
+                }
+            }
+        }
+
+        item {
+            Column {
+                SegHeader("Учёт")
+                SegRow(0, 1) {
+                    Label("Исходящие переводы — это траты", "Отдельный перевод можно исключить, сменив его тип на «Между своими счетами»")
+                    EvaToggle(state.transferOutIsSpending, { vm.settings.setTransferOutIsSpending(it) })
+                }
+            }
+        }
+
+        item {
+            Column {
+                SegHeader("Безопасность")
+                SegRow(0, 2) {
+                    Sym("lock", size = 24, tint = Eva.Fg2)
+                    Label(
+                        "Блокировка при открытии",
+                        if (lockAvailable) "Отпечаток, лицо или код телефона" else "Недоступна: на телефоне не настроена блокировка экрана",
+                    )
+                    EvaToggle(state.lockEnabled && lockAvailable, { vm.settings.setLockEnabled(it) }, enabled = lockAvailable)
+                }
+                SegRow(1, 2) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            EvaField(
+                                "Хранить исходные уведомления, дней", retention,
+                                { v ->
+                                    retention = v.filter { it.isDigit() }.take(4)
+                                    retention.toIntOrNull()?.takeIf { it > 0 }?.let { vm.settings.setRawRetentionDays(it) }
+                                },
+                                Modifier.weight(1f), keyboard = KeyboardType.Number,
+                                hint = "Сейчас в базе: $rawCount. Сами операции хранятся бессрочно.",
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            EvaButton("Удалить старые сейчас", { vm.purgeRaw() }, icon = "delete")
+                        }
+                    }
+                }
+                Note("У приложения нет доступа в интернет. База зашифрована, ключ хранится в защищённом хранилище телефона, в резервные копии она не попадает.")
+            }
+        }
+
+        item {
+            Column {
+                SegHeader("Данные")
+                SegRow(0, 3) {
+                    Label("Экспорт в CSV", "Все операции одним файлом, место выбираешь сам")
+                    EvaButton("Сохранить", { csv.launch("wallet-$today.csv") }, icon = "download")
+                }
+                SegRow(1, 3) {
+                    Label("Образцы пушей", "Исходные уведомления для доработки разбора. В файле есть суммы и названия магазинов")
+                    EvaButton("Сохранить", { samples.launch("push-samples-$today.jsonl") }, icon = "download")
+                }
+                SegRow(2, 3) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Перепарсить уведомления")
+                        Text("Нужно после обновления правил разбора. Ручные правки и категории сохранятся.", style = EvaType.Xs, color = Eva.Fg3)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (d in listOf(7, 30, 90)) EvaChip("$d дней", false, { confirmReparse = d })
+                            EvaChip("Всё", false, { confirmReparse = 0 })
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editSource?.let { src ->
+        SourceDialog(
+            src, isNew = sources.none { it.packageName == src.packageName },
+            onDismiss = { editSource = null },
+            onSave = { vm.settings.saveSource(it); editSource = null },
+            onDelete = { vm.settings.removeSource(src.packageName); editSource = null },
+        )
+    }
+
+    confirmReparse?.let { days ->
+        EvaConfirm(
+            "Перепарсить ${if (days == 0) "все уведомления" else "за $days дней"}?",
+            "Автоматические операции за этот период будут собраны заново из исходных уведомлений.",
+            confirm = "Перепарсить", dismiss = "Отмена",
+            onConfirm = {
+                val now = System.currentTimeMillis()
+                vm.reparse(if (days == 0) 0 else now - days * 24L * 60 * 60 * 1000, now)
+                confirmReparse = null
+            },
+            onDismiss = { confirmReparse = null },
+        )
+    }
+}
+
+/** Источник: название, вид разбора и необязательный фильтр канала. Удалить можно любой. */
+@Composable
+private fun SourceDialog(initial: SourceConfig, isNew: Boolean, onDismiss: () -> Unit, onSave: (SourceConfig) -> Unit, onDelete: () -> Unit) {
+    var label by remember { mutableStateOf(initial.label) }
+    var kind by remember { mutableStateOf(initial.kind) }
+    var channel by remember { mutableStateOf(initial.channelPrefix.orEmpty()) }
+
+    EvaDialog(
+        if (isNew) "Новый источник" else "Источник",
+        onDismiss,
+        actions = {
+            if (!isNew) EvaButton("Удалить", onDelete, kind = Btn.Text, icon = "delete")
+            EvaButton("Отмена", onDismiss, kind = Btn.Text)
+            EvaButton("Сохранить", enabled = label.isNotBlank(), kind = Btn.Pri, onClick = {
+                onSave(initial.copy(label = label.trim(), kind = kind, channelPrefix = channel.trim().ifEmpty { null }))
+            })
+        },
+    ) {
+        Text(initial.packageName, style = EvaType.Xs, color = Eva.Fg3)
+        EvaField("Название", label, { label = it })
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Как читать уведомления", style = EvaType.S, color = Eva.Fg2)
+            EvaTabs(SourceKind.entries, kind, { it.title }) { kind = it }
+            Text(
+                when (kind) {
+                    SourceKind.BANK -> "Тип операции, сумма и магазин ищутся в тексте по словам: «Покупка», «Перевод», «Возврат»."
+                    SourceKind.WALLET -> "Заголовок — магазин, текст начинается с суммы. Так пишет Google Wallet."
+                },
+                style = EvaType.Xs, color = Eva.Fg3,
+            )
+        }
+        EvaField(
+            "Канал уведомлений", channel, { channel = it },
+            hint = "Необязательно. Если указать начало имени канала, остальные уведомления этого приложения не сохраняются. Имя канала видно в поиске приложений.",
+        )
+    }
+}

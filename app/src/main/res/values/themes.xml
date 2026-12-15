@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="eva_bg">#111112</color>
+    <color name="eva_pri">#E57368</color>
+
+    <style name="Theme.SmartWallet" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/eva_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

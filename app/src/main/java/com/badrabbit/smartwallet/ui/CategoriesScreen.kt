@@ -1,0 +1,203 @@
+package com.badrabbit.smartwallet.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badrabbit.smartwallet.data.CategoryEntity
+import com.badrabbit.smartwallet.data.MerchantRuleEntity
+import com.badrabbit.smartwallet.domain.MatchType
+
+/** Значки Material Symbols, из которых выбирается значок категории. */
+val CATEGORY_ICONS = listOf(
+    "shopping_cart", "restaurant", "local_cafe", "local_taxi", "directions_car", "local_gas_station", "flight",
+    "autorenew", "smartphone", "medication", "fitness_center", "checkroom", "home", "build", "movie", "sports_esports",
+    "school", "child_care", "pets", "redeem", "savings", "payments", "account_balance", "credit_card", "sync_alt",
+    "inventory_2", "category",
+)
+
+private fun matchTitle(t: MatchType) = when (t) {
+    MatchType.EXACT -> "точное совпадение"
+    MatchType.PREFIX -> "начинается с"
+    MatchType.REGEX -> "регулярное выражение"
+}
+
+/** Категории и правила «магазин → категория»: создание, правка, удаление. */
+@Composable
+fun CategoriesScreen(vm: WalletViewModel) {
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val rules by vm.rules.collectAsStateWithLifecycle()
+    var editCategory by remember { mutableStateOf<CategoryEntity?>(null) }
+    var editRule by remember { mutableStateOf<MerchantRuleEntity?>(null) }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
+        item { PageTitle("Категории и правила") }
+        item {
+            Column {
+                SegHeader("Категории", count = categories.size.toString())
+                SegList(categories, onClick = { editCategory = it }) { c ->
+                    CategoryIcon(c)
+                    Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!c.countsAsSpending) EvaTag("не трата")
+                    Sym("chevron_right", tint = Eva.Fg3)
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                    EvaButton("Добавить категорию", { editCategory = CategoryEntity(name = "", icon = "category", color = 0) }, icon = "add")
+                }
+            }
+        }
+        item {
+            Column {
+                SegHeader("Правила", count = rules.size.toString(), aside = "магазин → категория")
+                if (rules.isEmpty()) EmptyRow("Правил пока нет. Они появляются, когда ты назначаешь категорию покупке и выбираешь «Запомнить».")
+                SegList(rules, onClick = { editRule = it }) { r ->
+                    val c = categories.firstOrNull { it.id == r.categoryId }
+                    CategoryIcon(c)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(r.pattern, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(matchTitle(r.matchType), style = EvaType.Xs, color = Eva.Fg3)
+                    }
+                    EvaTag(c?.name ?: "нет категории")
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+                    EvaButton("Применить к операциям", { vm.applyRules() }, kind = Btn.Text)
+                    EvaButton(
+                        "Добавить правило", icon = "add", enabled = categories.isNotEmpty(),
+                        onClick = { editRule = MerchantRuleEntity(pattern = "", matchType = MatchType.PREFIX, categoryId = categories.first().id) },
+                    )
+                }
+            }
+        }
+    }
+
+    editCategory?.let { c -> CategoryDialog(c, { editCategory = null }, { vm.saveCategory(it); editCategory = null }, { vm.deleteCategory(c); editCategory = null }) }
+    editRule?.let { r -> RuleDialog(r, categories, { editRule = null }, { vm.saveRule(it); editRule = null }, { vm.deleteRule(r); editRule = null }) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryDialog(initial: CategoryEntity, onDismiss: () -> Unit, onSave: (CategoryEntity) -> Unit, onDelete: () -> Unit) {
+    var name by remember { mutableStateOf(initial.name) }
+    var icon by remember { mutableStateOf(initial.icon) }
+    var tone by remember { mutableStateOf(initial.color) }
+    var counts by remember { mutableStateOf(initial.countsAsSpending) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    EvaDialog(
+        if (initial.id == 0L) "Новая категория" else "Категория",
+        onDismiss,
+        actions = {
+            if (initial.id != 0L) EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
+            EvaButton("Отмена", onDismiss, kind = Btn.Text)
+            EvaButton("Сохранить", enabled = name.isNotBlank(), kind = Btn.Pri, onClick = {
+                onSave(initial.copy(name = name.trim(), icon = icon, color = tone, countsAsSpending = counts))
+            })
+        },
+    ) {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ToneIcon(icon, tone, size = 48)
+            EvaField("Название", name, { name = it }, Modifier.weight(1f))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Значок", style = EvaType.S, color = Eva.Fg2)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in CATEGORY_ICONS) {
+                    val on = i == icon
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(if (on) Eva.Surf3 else Eva.Surf1).clickable { icon = i },
+                        contentAlignment = Alignment.Center,
+                    ) { Sym(i, tint = if (on) Eva.Fg else Eva.Fg2) }
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Цвет", style = EvaType.S, color = Eva.Fg2)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Eva.Tones.forEachIndexed { i, (bg, fg) ->
+                    Box(
+                        Modifier.size(32.dp).clip(CircleShape).background(bg)
+                            .border(2.dp, if (i.toLong() == tone) fg else Color.Transparent, CircleShape)
+                            .clickable { tone = i.toLong() },
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Считать тратой")
+                Text("Выключи для переводов себе и подобного", style = EvaType.Xs, color = Eva.Fg3)
+            }
+            EvaToggle(counts, { counts = it })
+        }
+    }
+    if (confirmDelete) {
+        EvaConfirm(
+            "Удалить «${initial.name}»?", "Операции останутся, но окажутся без категории. Правила этой категории удалятся.",
+            confirm = "Удалить", dismiss = "Оставить", onConfirm = { confirmDelete = false; onDelete() }, onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+@Composable
+private fun RuleDialog(
+    initial: MerchantRuleEntity,
+    categories: List<CategoryEntity>,
+    onDismiss: () -> Unit,
+    onSave: (MerchantRuleEntity) -> Unit,
+    onDelete: () -> Unit,
+) {
+    var pattern by remember { mutableStateOf(initial.pattern) }
+    var type by remember { mutableStateOf(initial.matchType) }
+    var categoryId by remember { mutableStateOf(initial.categoryId) }
+    var priority by remember { mutableStateOf(initial.priority.toString()) }
+    val regexOk = type != MatchType.REGEX || runCatching { Regex(pattern) }.isSuccess
+
+    EvaDialog(
+        if (initial.id == 0L) "Новое правило" else "Правило",
+        onDismiss,
+        actions = {
+            if (initial.id != 0L) EvaButton("Удалить", onDelete, kind = Btn.Text, icon = "delete")
+            EvaButton("Отмена", onDismiss, kind = Btn.Text)
+            EvaButton("Сохранить", enabled = pattern.isNotBlank() && regexOk, kind = Btn.Pri, onClick = {
+                val p = if (type == MatchType.REGEX) pattern.trim() else pattern.trim().uppercase()
+                onSave(initial.copy(pattern = p, matchType = type, categoryId = categoryId, priority = priority.toIntOrNull() ?: 0))
+            })
+        },
+    ) {
+        EvaField(
+            "Магазин", pattern, { pattern = it }, bad = !regexOk,
+            hint = if (regexOk) "Сравнивается с ключом магазина, например MAGNUM" else "Ошибка в регулярном выражении",
+        )
+        EvaSelect("Как сравнивать", type, MatchType.entries, ::matchTitle) { type = it }
+        EvaSelect("Категория", categoryId, categories.map { it.id }, { id -> categories.firstOrNull { it.id == id }?.name ?: "нет" }) { categoryId = it }
+        EvaField(
+            "Приоритет", priority, { v -> priority = v.filter { it.isDigit() }.take(3) }, keyboard = KeyboardType.Number,
+            hint = "Чем больше, тем раньше срабатывает среди правил того же вида",
+        )
+    }
+}

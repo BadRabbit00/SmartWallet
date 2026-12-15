@@ -1,0 +1,124 @@
+package com.badrabbit.smartwallet.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.TypeConverter
+import com.badrabbit.smartwallet.domain.MatchType
+import com.badrabbit.smartwallet.domain.ParseStatus
+import com.badrabbit.smartwallet.domain.RawNotification
+import com.badrabbit.smartwallet.domain.TxKind
+import java.time.Instant
+
+/** Исходник уведомления. Позволяет перепарсить старое после фикса парсера. */
+@Entity(
+    tableName = "raw_notifications",
+    indices = [Index(value = ["sbn_key", "post_time"], unique = true), Index("post_time"), Index("parse_status")],
+)
+data class RawNotificationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "package") val packageName: String,
+    @ColumnInfo(name = "channel_id") val channelId: String?,
+    val title: String?,
+    val text: String?,
+    @ColumnInfo(name = "big_text") val bigText: String?,
+    @ColumnInfo(name = "sub_text") val subText: String?,
+    /** UTC, миллисекунды эпохи. */
+    @ColumnInfo(name = "post_time") val postTime: Long,
+    @ColumnInfo(name = "sbn_key") val sbnKey: String,
+    @ColumnInfo(name = "parse_status") val parseStatus: ParseStatus = ParseStatus.PENDING,
+    @ColumnInfo(name = "parser_version") val parserVersion: Int = 0,
+    @ColumnInfo(name = "parse_note") val parseNote: String? = null,
+) {
+    fun toDomain() = RawNotification(
+        id, packageName, channelId, title, text, bigText, subText, Instant.ofEpochMilli(postTime), sbnKey,
+    )
+}
+
+/** Нормализованная операция. */
+@Entity(
+    tableName = "transactions",
+    foreignKeys = [
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["category_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [Index("occurred_at"), Index("merchant_key"), Index("category_id"), Index(value = ["amount_minor", "currency"])],
+)
+data class TransactionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Ссылки на raw_notifications; при склейке источников их несколько. */
+    @ColumnInfo(name = "raw_ids") val rawIds: List<Long> = emptyList(),
+    /** Основной источник (см. sourceKey). */
+    val source: String,
+    /** Все источники, из которых склеена операция. */
+    @ColumnInfo(name = "merged_sources") val mergedSources: List<String> = listOf(source),
+    val kind: TxKind,
+    /** Сумма в минимальных единицах (тиыны/центы). Всегда положительная; знак определяется kind. */
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    val currency: String,
+    @ColumnInfo(name = "merchant_raw") val merchantRaw: String?,
+    @ColumnInfo(name = "merchant_key") val merchantKey: String?,
+    /** Только последние 4 цифры. */
+    @ColumnInfo(name = "card_mask") val cardMask: String?,
+    /** UTC, миллисекунды эпохи. */
+    @ColumnInfo(name = "occurred_at") val occurredAt: Long,
+    @ColumnInfo(name = "category_id") val categoryId: Long?,
+    @ColumnInfo(name = "is_manual") val isManual: Boolean = false,
+    /** Пользователь правил поля руками — перепарсинг такую запись не трогает. */
+    @ColumnInfo(name = "user_edited") val userEdited: Boolean = false,
+    val note: String? = null,
+)
+
+/** «Магазин → категория». */
+@Entity(
+    tableName = "merchant_rules",
+    foreignKeys = [
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["category_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("category_id"), Index(value = ["pattern", "match_type"], unique = true)],
+)
+data class MerchantRuleEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val pattern: String,
+    @ColumnInfo(name = "match_type") val matchType: MatchType,
+    @ColumnInfo(name = "category_id") val categoryId: Long,
+    val priority: Int = 0,
+)
+
+@Entity(tableName = "categories")
+data class CategoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** Имя значка Material Symbols, например shopping_cart. */
+    val icon: String,
+    /** Номер тональной пары в палитре Eva (0 — нейтральная). */
+    val color: Long,
+    @ColumnInfo(name = "counts_as_spending") val countsAsSpending: Boolean = true,
+)
+
+class Converters {
+    @TypeConverter fun kindToString(v: TxKind): String = v.name
+    @TypeConverter fun stringToKind(v: String): TxKind = TxKind.valueOf(v)
+    @TypeConverter fun statusToString(v: ParseStatus): String = v.name
+    @TypeConverter fun stringToStatus(v: String): ParseStatus = ParseStatus.valueOf(v)
+    @TypeConverter fun matchToString(v: MatchType): String = v.name
+    @TypeConverter fun stringToMatch(v: String): MatchType = MatchType.valueOf(v)
+
+    /** Список id хранится как ",1,2," — так его можно искать через LIKE '%,5,%'. */
+    @TypeConverter fun idsToString(v: List<Long>): String = if (v.isEmpty()) "" else v.joinToString(",", ",", ",")
+    @TypeConverter fun stringToIds(v: String): List<Long> = v.split(',').mapNotNull { it.toLongOrNull() }
+
+    @TypeConverter fun stringsToString(v: List<String>): String = v.joinToString("|")
+    @TypeConverter fun stringToStrings(v: String): List<String> = v.split('|').filter { it.isNotEmpty() }
+}

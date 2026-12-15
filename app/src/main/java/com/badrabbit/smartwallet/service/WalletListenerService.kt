@@ -1,0 +1,104 @@
+package com.badrabbit.smartwallet.service
+
+import android.app.Notification
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import com.badrabbit.smartwallet.App
+import com.badrabbit.smartwallet.domain.RawNotification
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+/** Уведомление, увиденное в режиме поиска. Живёт только в памяти. */
+data class SeenNotification(val packageName: String, val channelId: String?, val title: String?, val text: String?, val at: Long)
+
+/**
+ * Режим «показать всё за 10 минут» (спека §2): помогает найти имя пакета банка.
+ * Ничего не пишет на диск — список хранится в памяти процесса и стирается по истечении срока.
+ */
+object Discovery {
+    const val DURATION_MS = 10 * 60 * 1000L
+    private const val LIMIT = 200
+
+    private val _until = MutableStateFlow(0L)
+    val until: StateFlow<Long> = _until.asStateFlow()
+    private val _seen = MutableStateFlow<List<SeenNotification>>(emptyList())
+    val seen: StateFlow<List<SeenNotification>> = _seen.asStateFlow()
+
+    fun start(now: Long = System.currentTimeMillis()) {
+        _seen.value = emptyList()
+        _until.value = now + DURATION_MS
+    }
+
+    fun stop() {
+        _until.value = 0
+        _seen.value = emptyList()
+    }
+
+    fun offer(n: SeenNotification) {
+        when {
+            _until.value == 0L -> return
+            n.at > _until.value -> stop()
+            else -> _seen.update { (listOf(n) + it).take(LIMIT) }
+        }
+    }
+}
+
+/** Состояние сервиса для индикатора «сервис жив» (спека §10). */
+object ListenerStatus {
+    private val _connected = MutableStateFlow(false)
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+    internal fun set(v: Boolean) { _connected.value = v }
+}
+
+class WalletListenerService : NotificationListenerService() {
+    private val app get() = application as App
+
+    override fun onListenerConnected() {
+        ListenerStatus.set(true)
+        // Подбираем то, что пришло, пока сервис не работал. Идемпотентность защищает от дублей.
+        val active = runCatching { activeNotifications }.getOrNull().orEmpty()
+        active.forEach(::handle)
+        app.scope.launch { runCatching { app.repository.purgeOldRaw() } }
+    }
+
+    override fun onListenerDisconnected() {
+        ListenerStatus.set(false)
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        sbn?.let(::handle)
+    }
+
+    private fun handle(sbn: StatusBarNotification) {
+        val pkg = sbn.packageName ?: return
+        if (pkg == packageName) return
+        val n = sbn.notification ?: return
+        val extras = n.extras
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+        Discovery.offer(SeenNotification(pkg, n.channelId, title, text, System.currentTimeMillis()))
+
+        // SourceFilter: чужие уведомления (переписки и т.д.) отбрасываются здесь и нигде не хранятся.
+        if (app.settings.kindOf(pkg, n.channelId) == null) return
+        // Сводка группы дублирует дочерние уведомления.
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+
+        val raw = RawNotification(
+            packageName = pkg,
+            channelId = n.channelId,
+            title = title,
+            text = text,
+            bigText = extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+            subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            postTime = Instant.ofEpochMilli(sbn.postTime),
+            sbnKey = sbn.key,
+        )
+        app.settings.setLastPushAt(System.currentTimeMillis())
+        app.scope.launch { runCatching { app.pipeline.ingest(raw) } }
+    }
+}

@@ -1,0 +1,113 @@
+package com.badrabbit.smartwallet
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.room.Room
+import com.badrabbit.smartwallet.data.AppDatabase
+import com.badrabbit.smartwallet.ui.MainActivity
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+class TestApp : App() {
+    override fun onCreate() {
+        super.onCreate()
+        settings.setLockEnabled(false) // биометрии в тестовой среде нет
+    }
+
+    override fun openDatabase(): AppDatabase =
+        Room.inMemoryDatabaseBuilder(this, AppDatabase::class.java).allowMainThreadQueries().build()
+}
+
+/**
+ * Дымовой тест: приложение запускается, все пять экранов открываются на живых данных,
+ * прошедших через настоящий конвейер. Заодно сохраняет снимки экранов в build/screenshots.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(application = TestApp::class, qualifiers = "w411dp-h891dp-420dpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class AppSmokeTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    private fun seed() = runBlocking {
+        val app = rule.activity.application as App
+        app.repository.seedDefaults()
+        val now = System.currentTimeMillis()
+        val min = 60_000L
+        val day = 24 * 60 * min
+        var k = 0
+        suspend fun push(pkg: String, title: String, text: String, at: Long) =
+            app.pipeline.ingest(raw(pkg, title, text, at = at, key = "k${k++}"))
+
+        push(WALLET, "Magnum", "12 450,00 ₸ с карты Kaspi Gold ••1234", now - 30 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 12 450 ₸ MAGNUM CASH&CARRY ALMATY KZ Доступно: 215 300 ₸", now - 36 * min)
+        push(KASPI, "Kaspi Gold", "Пополнение: 40 000 ₸ Гүлнұр А.", now - 2 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 2 300 ₸ YANDEX GO Доступно: 213 000 ₸", now - 3 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 4 800 ₸ Coffee Boom Доступно: 208 200 ₸", now - 5 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Превышен лимит на покупки и переводы в интернете. Попытка оплаты: 174,17 USD TRELLO.COM* ATLASSIAN Лимит: 25 000 ₸", now - 6 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Перевод: 15 000 ₸ Айгуль К. Доступно: 198 000 ₸", now - day - 2 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Возврат суммы: 1 200 ₸ TECHNODOM Доступно: 199 200 ₸", now - day - 4 * 60 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 38 990 ₸ TECHNODOM ASTANA KZ Доступно: 160 210 ₸", now - 2 * day)
+        push(WALLET, "Steam", "$9.99 with Visa •••• 1234", now - 2 * day - 60 * min)
+        push(KASPI, "Kaspi.kz", "Оплата прошла успешно", now - 10 * min)
+        push(KASPI, "Kaspi Gold", "Покупка: 21 700 ₸ MAGNUM CASH&CARRY ALMATY KZ", now - 40 * day)
+
+        val cats = app.database.categoryDao().all().associateBy { it.name }
+        app.repository.rememberMerchant("MAGNUM CASH&CARRY", cats.getValue("Продукты").id)
+        app.repository.rememberMerchant("YANDEX GO", cats.getValue("Такси и транспорт").id)
+        app.repository.rememberMerchant("COFFEE BOOM", cats.getValue("Кафе и рестораны").id)
+        app.repository.rememberMerchant("TECHNODOM", cats.getValue("Дом").id)
+        app.repository.applyRulesToUncategorized()
+    }
+
+    @Test fun allScreensOpenWithRealData() {
+        seed()
+        rule.onAllNodesWithText("Лента").onFirst().assertExists()
+        rule.onAllNodesWithText("MAGNUM CASH&CARRY ALMATY KZ").onFirst().assertExists()
+        shot("1-feed")
+
+        // Диалог ввода траты здесь не открываем: поле ввода в нём мигает курсором,
+        // и тестовая среда никогда не дожидается «покоя». Его проверять на устройстве.
+        rule.onNodeWithText("Разбор").performClick()
+        rule.onNodeWithText("Оплата прошла успешно").assertExists()
+        shot("4-unparsed")
+
+        rule.onNodeWithText("Итоги").performClick()
+        rule.onNodeWithText("Потрачено").assertExists()
+        shot("5-summary")
+
+        rule.onNodeWithText("Категории").performClick()
+        rule.onNodeWithText("Категории и правила").assertExists()
+        shot("6-categories")
+
+        rule.onNodeWithText("Настройки").performClick()
+        rule.onNodeWithText("Сервис").assertExists()
+        shot("7-settings")
+
+        // Шторка операции — последним шагом: закрывать её в тестовой среде незачем.
+        rule.onAllNodesWithText("Лента").onFirst().performClick()
+        rule.onAllNodesWithText("MAGNUM CASH&CARRY ALMATY KZ").onFirst().performClick()
+        rule.onNodeWithText("Категория").assertExists()
+        shot("2-transaction")
+    }
+}
