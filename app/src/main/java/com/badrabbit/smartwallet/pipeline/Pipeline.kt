@@ -10,13 +10,19 @@ import com.badrabbit.smartwallet.domain.ParseStatus
 import com.badrabbit.smartwallet.domain.RECEIPT_PACKAGE
 import com.badrabbit.smartwallet.domain.RECEIPT_SOURCE
 import com.badrabbit.smartwallet.domain.RawNotification
+import com.badrabbit.smartwallet.domain.STATEMENT_SOURCE
+import com.badrabbit.smartwallet.domain.TxKind
 import com.badrabbit.smartwallet.domain.sourceKey
 import com.badrabbit.smartwallet.domain.SourceKind
 import com.badrabbit.smartwallet.parse.Parsers
 import com.badrabbit.smartwallet.receipt.ReceiptParser
+import com.badrabbit.smartwallet.statement.StatementRow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
+
+/** Итог загрузки выписки: сколько операций добавлено, сколько уже было, сколько строк не поняты. */
+data class StatementResult(val added: Int, val existing: Int, val skipped: Int)
 
 enum class IngestOutcome { NOT_WHITELISTED, DUPLICATE, PARSED, MERGED, IGNORED, FAILED }
 
@@ -70,6 +76,66 @@ class Pipeline(
                 process(entity.copy(id = id))
             }
         }
+    }
+
+    /**
+     * Загрузка выписки. У строки выписки есть только дата, поэтому сверка идёт по дню:
+     * если на этот день уже есть столько же операций на ту же сумму в ту же сторону
+     * (из уведомлений, квитанций, прошлой выписки или внесённых вручную), новые не создаются.
+     * Добавляется только недостающее, так что одну и ту же выписку можно загружать сколько угодно раз.
+     */
+    suspend fun importStatement(rows: List<StatementRow>): StatementResult = mutex.withLock {
+        db.withTransaction {
+            val rules = db.ruleDao().all()
+            var added = 0
+            var existing = 0
+            // Выписка идёт от новых операций к старым: запоминаем место строки внутри её дня.
+            val orderInDay = HashMap<java.time.LocalDate, Int>()
+            val known = rows.filter { it.kind != null }.map { r -> r to orderInDay.merge(r.date, 1, Int::plus)!! }
+
+            for ((key, group) in known.groupBy { (r, _) -> StatementKey(r.date, r.amountMinor, r.currency, r.incoming) }) {
+                val dayStart = key.date.atStartOfDay(ALMATY).toInstant().toEpochMilli()
+                val dayEnd = key.date.plusDays(1).atStartOfDay(ALMATY).toInstant().toEpochMilli()
+                val present = txDao.byAmountBetween(key.amountMinor, key.currency, dayStart, dayEnd)
+                    .filter { fits(it.kind, key.incoming) }
+                    .toMutableList()
+                val missing = group.toMutableList()
+                // Сначала снимаем пары с тем же получателем, потом остальные совпадения по сумме.
+                missing.removeAll { (r, _) -> present.firstOrNull { it.merchantKey == MerchantNormalizer.key(r.details) }?.also(present::remove) != null }
+                repeat(minOf(present.size, missing.size)) { missing.removeAt(missing.lastIndex) }
+                existing += group.size - missing.size
+
+                for ((r, order) in missing) {
+                    val merchantKey = MerchantNormalizer.key(r.details)
+                    txDao.insert(
+                        TransactionEntity(
+                            source = STATEMENT_SOURCE,
+                            kind = r.kind!!,
+                            amountMinor = r.amountMinor,
+                            currency = r.currency,
+                            merchantRaw = r.details,
+                            merchantKey = merchantKey,
+                            cardMask = null,
+                            // Времени в выписке нет: ставим полдень и разводим операции дня по секундам.
+                            occurredAt = dayStart + NOON_MS - order * 1000L,
+                            categoryId = Categorizer.categorize(merchantKey, rules),
+                        ),
+                    )
+                    added++
+                }
+            }
+            StatementResult(added, existing, skipped = rows.size - known.size)
+        }
+    }
+
+    private data class StatementKey(val date: java.time.LocalDate, val amountMinor: Long, val currency: String, val incoming: Boolean)
+
+    /** Подходит ли уже записанная операция к строке выписки по направлению денег. Отказ не сверяется. */
+    private fun fits(kind: TxKind, incoming: Boolean): Boolean = when (kind) {
+        TxKind.PURCHASE, TxKind.FEE, TxKind.TRANSFER_OUT -> !incoming
+        TxKind.TRANSFER_IN, TxKind.TOPUP, TxKind.CASHBACK, TxKind.REFUND -> incoming
+        TxKind.OWN_TRANSFER -> true
+        TxKind.DECLINED -> false
     }
 
     /**
@@ -191,5 +257,6 @@ class Pipeline(
 
     companion object {
         const val REPOST_WINDOW_MS = 2 * 60 * 1000L
+        private const val NOON_MS = 12 * 60 * 60 * 1000L
     }
 }

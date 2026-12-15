@@ -20,6 +20,7 @@ open class App : Application() {
     val database by lazy { openDatabase() }
     val pipeline by lazy { Pipeline(database, settings::kindOf) }
     val receiptReader by lazy { com.badrabbit.smartwallet.receipt.ReceiptReader(this) }
+    val shareImport by lazy { com.badrabbit.smartwallet.receipt.ShareImport(receiptReader, pipeline) }
     val repository by lazy { Repository(database, settings, pipeline) }
 
     /** В тестах подменяется на базу в памяти: SQLCipher там не загрузить. */

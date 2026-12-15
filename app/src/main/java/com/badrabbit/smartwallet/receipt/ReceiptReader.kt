@@ -8,6 +8,9 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.googlecode.tesseract.android.TessBaseAPI
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -22,6 +25,20 @@ import java.io.File
 class ReceiptReader(private val context: Context) {
     private val mutex = Mutex()
 
+    /**
+     * Текст из PDF, в котором он есть как текст (так устроена банковская выписка), строками
+     * в том порядке, как они идут на странице. Пустая строка — в PDF только картинка
+     * (так устроена квитанция), null — это не PDF или его не удалось открыть.
+     */
+    suspend fun pdfText(uri: Uri): String? = withContext(Dispatchers.Default) {
+        mutex.withLock {
+            runCatching {
+                if (!isPdf(uri)) return@runCatching null
+                context.contentResolver.openInputStream(uri)?.use { extractPdfText(context, it) }
+            }.getOrNull()
+        }
+    }
+
     /** Распознанный текст либо null, если файл не удалось открыть или прочитать. */
     suspend fun read(uri: Uri): String? = withContext(Dispatchers.Default) {
         mutex.withLock {
@@ -33,11 +50,16 @@ class ReceiptReader(private val context: Context) {
     }
 
     private fun load(uri: Uri): Bitmap? {
+        context.contentResolver.openInputStream(uri)?.close() ?: return null
+        return if (isPdf(uri)) renderPdf(uri) else decodeImage(uri)
+    }
+
+    private fun isPdf(uri: Uri): Boolean {
         val resolver = context.contentResolver
+        if (resolver.getType(uri) == "application/pdf") return true
         val head = ByteArray(5)
-        resolver.openInputStream(uri)?.use { it.read(head) } ?: return null
-        val isPdf = resolver.getType(uri) == "application/pdf" || String(head, Charsets.US_ASCII) == "%PDF-"
-        return if (isPdf) renderPdf(uri) else decodeImage(uri)
+        resolver.openInputStream(uri)?.use { it.read(head) } ?: return false
+        return String(head, Charsets.US_ASCII) == "%PDF-"
     }
 
     /** PdfRenderer нужен файл с произвольным доступом, поэтому PDF на время копируется в кэш. */
@@ -114,10 +136,19 @@ class ReceiptReader(private val context: Context) {
         }
     }
 
-    private companion object {
-        const val LANGUAGES = "rus+eng"
-        const val TARGET_WIDTH = 1240 // A4 при 150 точках на дюйм: на таком размере проверено распознавание
-        const val MAX_SIDE = 4096
-        const val MAX_FILE_BYTES = 20L * 1024 * 1024
+    companion object {
+        /** Текст PDF построчно, как на странице. Вынесено отдельно, чтобы проверять тестом на настоящем файле. */
+        fun extractPdfText(context: Context, input: java.io.InputStream): String? {
+            PDFBoxResourceLoader.init(context.applicationContext)
+            return PDDocument.load(input).use { doc ->
+                if (doc.numberOfPages > MAX_PAGES) null else PDFTextStripper().apply { sortByPosition = true }.getText(doc)
+            }
+        }
+
+        private const val LANGUAGES = "rus+eng"
+        private const val TARGET_WIDTH = 1240 // A4 при 150 точках на дюйм: на таком размере проверено распознавание
+        private const val MAX_SIDE = 4096
+        private const val MAX_PAGES = 200
+        private const val MAX_FILE_BYTES = 20L * 1024 * 1024
     }
 }

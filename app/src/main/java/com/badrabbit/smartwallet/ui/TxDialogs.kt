@@ -43,6 +43,7 @@ import com.badrabbit.smartwallet.data.TransactionEntity
 import com.badrabbit.smartwallet.data.SourceConfig
 import com.badrabbit.smartwallet.domain.MANUAL_SOURCE
 import com.badrabbit.smartwallet.domain.RECEIPT_PACKAGE
+import com.badrabbit.smartwallet.domain.STATEMENT_PACKAGE
 import com.badrabbit.smartwallet.domain.SourceKind
 import com.badrabbit.smartwallet.domain.TxKind
 import com.badrabbit.smartwallet.domain.sourceKey
@@ -58,6 +59,7 @@ import java.time.ZoneOffset
 fun sourceLabel(key: String, sources: List<SourceConfig>): String {
     val pkg = packageOfKey(key) ?: return "вручную"
     if (pkg == RECEIPT_PACKAGE) return "квитанция"
+    if (pkg == STATEMENT_PACKAGE) return "выписка"
     return sources.firstOrNull { it.packageName == pkg }?.label ?: pkg
 }
 

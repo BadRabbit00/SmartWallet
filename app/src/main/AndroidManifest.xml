@@ -31,7 +31,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Пункт «Кошелёк» в меню «Поделиться»: квитанция банка в PDF или картинкой. -->
+        <!-- Пункт «Кошелёк» в меню «Поделиться»: квитанции и выписки банка, PDF или картинки, по одной и пачкой. -->
         <activity
             android:name=".receipt.ShareReceiptActivity"
             android:excludeFromRecents="true"
@@ -41,6 +41,7 @@
             android:theme="@style/Theme.SmartWallet.Transparent">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
                 <data android:mimeType="image/*" />

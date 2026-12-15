@@ -23,6 +23,10 @@ const val MANUAL_SOURCE = "MANUAL"
 const val RECEIPT_PACKAGE = "receipt"
 const val RECEIPT_SOURCE = "RECEIPT:$RECEIPT_PACKAGE"
 
+/** Операция, взятая из банковской выписки, которой поделились с приложением. */
+const val STATEMENT_PACKAGE = "statement"
+const val STATEMENT_SOURCE = "STATEMENT:$STATEMENT_PACKAGE"
+
 /** Ключ источника в transactions.source: вид и пакет, например «BANK:kz.kaspi.mobile». */
 fun sourceKey(kind: SourceKind, packageName: String): String = "${kind.name}:$packageName"
 

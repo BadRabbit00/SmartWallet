@@ -73,6 +73,10 @@ interface TransactionDao {
     )
     suspend fun dedupCandidates(amount: Long, currency: String, from: Long, to: Long): List<TransactionEntity>
 
+    /** Все операции на эту сумму за период, включая внесённые вручную: для сверки с выпиской. */
+    @Query("SELECT * FROM transactions WHERE amount_minor = :amount AND currency = :currency AND occurred_at >= :from AND occurred_at < :to")
+    suspend fun byAmountBetween(amount: Long, currency: String, from: Long, to: Long): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions WHERE raw_ids LIKE '%,' || :rawId || ',%'")
     suspend fun byRawId(rawId: Long): List<TransactionEntity>
 
