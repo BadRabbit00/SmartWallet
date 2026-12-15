@@ -23,7 +23,7 @@ data class StatementRow(
             "перевод" -> if (incoming) TxKind.TRANSFER_IN else TxKind.TRANSFER_OUT
             "пополнение" -> if (PERSON.matches(details)) TxKind.TRANSFER_IN else TxKind.TOPUP
             "возврат" -> TxKind.REFUND
-            "снятие" -> TxKind.OWN_TRANSFER
+            "снятие" -> TxKind.WITHDRAWAL
             "комиссия" -> TxKind.FEE
             "разное" -> if (incoming) TxKind.TOPUP else TxKind.FEE
             else -> null

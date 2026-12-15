@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Напоминания о сроке обязательного платежа и о расхождении с банком. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
@@ -47,6 +49,8 @@
                 <data android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <receiver android:name=".service.ReminderReceiver" android:exported="false" />
 
         <service
             android:name=".service.WalletListenerService"

@@ -95,6 +95,7 @@ fun CategoriesScreen(vm: WalletViewModel) {
                         Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         c.limitMinor?.let { limit -> LimitBar(spent[c.id] ?: 0, limit) }
                     }
+                    if (c.mandatory) EvaTag("обязательная")
                     if (!c.countsAsSpending) EvaTag("не трата")
                     Sym("chevron_right", tint = Eva.Fg3)
                 }
@@ -138,6 +139,7 @@ private fun CategoryDialog(initial: CategoryEntity, averages: List<Average>, onD
     var icon by remember { mutableStateOf(initial.icon) }
     var tone by remember { mutableStateOf(initial.color) }
     var counts by remember { mutableStateOf(initial.countsAsSpending) }
+    var mandatory by remember { mutableStateOf(initial.mandatory) }
     var confirmDelete by remember { mutableStateOf(false) }
     var limit by remember { mutableStateOf(initial.limitMinor?.let { (it / 100).toString() }.orEmpty()) }
     val suggested = Budget.suggestLimit(averages)
@@ -149,7 +151,7 @@ private fun CategoryDialog(initial: CategoryEntity, averages: List<Average>, onD
             if (initial.id != 0L) EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
             EvaButton("Отмена", onDismiss, kind = Btn.Text)
             EvaButton("Сохранить", enabled = name.isNotBlank(), kind = Btn.Pri, onClick = {
-                onSave(initial.copy(name = name.trim(), icon = icon, color = tone, countsAsSpending = counts, limitMinor = limit.toLongOrNull()?.takeIf { it > 0 }?.times(100)))
+                onSave(initial.copy(name = name.trim(), icon = icon, color = tone, countsAsSpending = counts, mandatory = mandatory, limitMinor = limit.toLongOrNull()?.takeIf { it > 0 }?.times(100)))
             })
         },
     ) {
@@ -204,6 +206,13 @@ private fun CategoryDialog(initial: CategoryEntity, averages: List<Average>, onD
                 Text("Выключи для переводов себе и подобного", style = EvaType.Xs, color = Eva.Fg3)
             }
             EvaToggle(counts, { counts = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Обязательная")
+                Text("Её лимит (а без лимита — средний расход) откладывается и не входит в свободные деньги", style = EvaType.Xs, color = Eva.Fg3)
+            }
+            EvaToggle(mandatory, { mandatory = it })
         }
     }
     if (confirmDelete) {

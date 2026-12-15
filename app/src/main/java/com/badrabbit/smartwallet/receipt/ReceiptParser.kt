@@ -18,7 +18,7 @@ import java.time.LocalDateTime
  * дальше пары «подпись — значение» (дата, номер квитанции и т.д.).
  */
 object ReceiptParser : NotificationParser {
-    override val version = 1
+    override val version = 2
 
     private val failed = Regex("""не\s+(совершен|выполнен|проведен|прошел|прошла)|отклонен|отменен|ошибка""")
     private val heading = Regex("""^(\p{L}+)\s.*успешно(\s|$)""")
@@ -49,7 +49,7 @@ object ReceiptParser : NotificationParser {
             word.startsWith("плат") || word.startsWith("оплат") || word.startsWith("покупк") -> TxKind.PURCHASE
             word.startsWith("пополнен") -> TxKind.TOPUP
             word.startsWith("возврат") -> TxKind.REFUND
-            word.startsWith("снят") -> TxKind.OWN_TRANSFER
+            word.startsWith("снят") -> TxKind.WITHDRAWAL
             else -> return ParseResult.Failed("неизвестный вид операции: $word")
         }
 

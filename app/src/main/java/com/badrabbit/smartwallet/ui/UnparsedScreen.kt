@@ -29,6 +29,7 @@ fun UnparsedScreen(vm: WalletViewModel) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val settings by vm.settings.state.collectAsStateWithLifecycle()
     val sources by vm.settings.sources.collectAsStateWithLifecycle()
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
     val uncategorized = remember(rows) { rows.filter { it.category == null && it.tx.kind.needsCategory } }
     var resolving by remember { mutableStateOf<RawNotificationEntity?>(null) }
     var openId by remember { mutableStateOf<Long?>(null) }
@@ -72,7 +73,7 @@ fun UnparsedScreen(vm: WalletViewModel) {
 
     resolving?.let { raw ->
         TxEditor(
-            initial = null, raw = raw, categories = categories, onDismiss = { resolving = null },
+            initial = null, raw = raw, categories = categories, onDismiss = { resolving = null }, accounts = accounts,
             rawKind = sources.firstOrNull { it.packageName == raw.packageName }?.kind ?: com.badrabbit.smartwallet.domain.SourceKind.BANK,
         ) {
             vm.saveTransaction(it, resolvesRawId = raw.id); resolving = null

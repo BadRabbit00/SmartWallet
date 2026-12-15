@@ -56,7 +56,8 @@ fun ServiceStatus(s: ServiceState, batteryPromptShown: Boolean, onOpenAccess: ()
 }
 
 @Composable
-fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> Unit, onBattery: () -> Unit) {
+fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> Unit, onBattery: () -> Unit, onMoney: () -> Unit = {}) {
+    val moneyState by vm.money.collectAsStateWithLifecycle()
     val rows by vm.transactions.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val settings by vm.settings.state.collectAsStateWithLifecycle()
@@ -73,6 +74,7 @@ fun FeedScreen(vm: WalletViewModel, service: ServiceState, onOpenAccess: () -> U
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
         item { PageTitle("Лента") }
         item { ServiceStatus(service, settings.batteryPromptShown, onOpenAccess, onBattery) { vm.settings.setBatteryPromptShown() } }
+        item { MoneyCard(moneyState, onMoney) }
         if (cards.isNotEmpty() || categories.isNotEmpty()) item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EvaChip("Все", card == null && categoryId == null, { card = null; categoryId = null })

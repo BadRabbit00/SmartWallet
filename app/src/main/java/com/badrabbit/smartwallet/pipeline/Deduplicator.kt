@@ -41,6 +41,9 @@ object Deduplicator {
             merchantKey = if (merchantFromPrimary) primary.merchantKey else secondary.merchantKey,
             cardMask = primary.cardMask ?: secondary.cardMask,
             occurredAt = minOf(existing.occurredAt, new.occurredAt),
+            accountId = primary.accountId ?: secondary.accountId,
+            toAccountId = primary.toAccountId ?: secondary.toAccountId,
+            availableMinor = primary.availableMinor ?: secondary.availableMinor,
         )
     }
 }

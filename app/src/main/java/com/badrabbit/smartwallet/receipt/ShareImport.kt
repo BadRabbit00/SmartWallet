@@ -19,8 +19,9 @@ sealed interface ShareResult {
  */
 class ShareImport(private val reader: ReceiptReader, private val pipeline: Pipeline) {
     suspend fun import(uri: Uri): ShareResult {
-        val rows = reader.pdfText(uri)?.let(StatementParser::parse).orEmpty()
-        if (rows.isNotEmpty()) return ShareResult.Statement(pipeline.importStatement(rows))
+        val pdf = reader.pdfText(uri)
+        val rows = pdf?.let(StatementParser::parse).orEmpty()
+        if (rows.isNotEmpty()) return ShareResult.Statement(pipeline.importStatement(rows, pdf))
         val text = reader.read(uri) ?: return ShareResult.Unreadable
         return runCatching { ShareResult.Receipt(pipeline.ingestReceipt(text)) }.getOrDefault(ShareResult.Unreadable)
     }

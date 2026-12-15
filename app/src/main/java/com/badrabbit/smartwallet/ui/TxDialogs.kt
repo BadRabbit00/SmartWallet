@@ -37,7 +37,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badrabbit.smartwallet.data.AccountEntity
 import com.badrabbit.smartwallet.data.CategoryEntity
+import com.badrabbit.smartwallet.domain.AccountKind
+import com.badrabbit.smartwallet.domain.PlanType
 import com.badrabbit.smartwallet.data.RawNotificationEntity
 import com.badrabbit.smartwallet.data.TransactionEntity
 import com.badrabbit.smartwallet.data.SourceConfig
@@ -71,6 +74,7 @@ fun TxIcon(row: TxRow, size: Int = 40) {
         row.category != null || kind.needsCategory -> CategoryIcon(row.category, size)
         kind == TxKind.DECLINED -> ToneIcon("block", 0, size = size)
         kind.isIncome -> ToneIcon(if (kind == TxKind.CASHBACK) "redeem" else "savings", 3, size = size)
+        kind == TxKind.WITHDRAWAL -> ToneIcon("payments", 0, size = size)
         else -> ToneIcon("sync_alt", 0, size = size)
     }
 }
@@ -124,6 +128,7 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
     var confirmDelete by remember { mutableStateOf(false) }
     var rememberFor by remember { mutableStateOf<CategoryEntity?>(null) }
     val sources by vm.settings.sources.collectAsStateWithLifecycle()
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -148,6 +153,7 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
                 EvaTag("${shortDate(dayOf(tx.occurredAt))}, ${timeText(tx.occurredAt)}")
                 tx.cardMask?.let { EvaTag("карта •• $it") }
                 EvaTag(tx.mergedSources.joinToString(" + ") { sourceLabel(it, sources) })
+                accounts.firstOrNull { it.id == tx.accountId }?.let { EvaTag("счёт: ${it.name}") }
                 tx.merchantKey?.let { EvaTag("ключ: $it") }
             }
             tx.note?.takeIf { it.isNotBlank() }?.let { Text(it, color = Eva.Fg2, style = EvaType.S) }
@@ -165,6 +171,8 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
             }
 
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+                if (tx.kind.isIncome) EvaButton("Это зарплата", { vm.planFromTx(tx, PlanType.SALARY); onDismiss() }, kind = Btn.Text)
+                else if (tx.kind.balanceSign < 0 && !tx.kind.movesBetweenAccounts) EvaButton("Обязательный", { vm.planFromTx(tx, PlanType.MANDATORY); onDismiss() }, kind = Btn.Text)
                 EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
                 EvaButton("Изменить", { editing = true }, icon = "edit")
             }
@@ -172,7 +180,7 @@ fun TxSheet(row: TxRow, vm: WalletViewModel, categories: List<CategoryEntity>, a
     }
 
     if (editing) {
-        TxEditor(initial = tx, raw = null, categories = categories, onDismiss = { editing = false }) {
+        TxEditor(initial = tx, raw = null, categories = categories, accounts = accounts, onDismiss = { editing = false }) {
             vm.saveTransaction(it); editing = false; onDismiss()
         }
     }
@@ -214,6 +222,8 @@ fun TxEditor(
     raw: RawNotificationEntity?,
     categories: List<CategoryEntity>,
     onDismiss: () -> Unit,
+    /** Счета для выбора. Новая ручная операция по умолчанию идёт из наличных. */
+    accounts: List<AccountEntity> = emptyList(),
     /** Вид источника для пуша из «Неразобранного»; для ручной траты не нужен. */
     rawKind: SourceKind = SourceKind.BANK,
     onSave: (TransactionEntity) -> Unit,
@@ -230,6 +240,15 @@ fun TxEditor(
     var categoryId by remember { mutableStateOf(initial?.categoryId) }
     var note by remember { mutableStateOf(initial?.note.orEmpty()) }
     var pickDate by remember { mutableStateOf(false) }
+    var accountId by remember {
+        mutableStateOf(
+            if (initial != null) initial.accountId
+            else if (raw != null) accounts.firstOrNull { it.packageName == raw.packageName }?.id
+            else accounts.firstOrNull { it.kind == AccountKind.CASH }?.id,
+        )
+    }
+    var toAccountId by remember { mutableStateOf(initial?.toAccountId) }
+    fun accountName(id: Long?) = accounts.firstOrNull { it.id == id }?.name
 
     val amountMinor = AmountParser.parseNumber(amount.trim())?.takeIf { it > 0 }
     val parsedTime = runCatching { LocalTime.parse(time.trim()) }.getOrNull()
@@ -252,6 +271,7 @@ fun TxEditor(
                     base.copy(
                         kind = kind, amountMinor = amountMinor!!, currency = currency, merchantRaw = merchant,
                         cardMask = card.ifEmpty { null }, occurredAt = at, categoryId = categoryId, note = note,
+                        accountId = accountId, toAccountId = toAccountId,
                     ),
                 )
             })
@@ -272,6 +292,12 @@ fun TxEditor(
             EvaSelect("Валюта", currency, listOf("KZT", "USD", "EUR", "RUB"), { it }, Modifier.width(112.dp)) { currency = it }
         }
         EvaSelect("Тип операции", kind, TxKind.entries, { it.title }) { kind = it }
+        if (accounts.isNotEmpty()) {
+            EvaSelect("Счёт", accountId, listOf<Long?>(null) + accounts.map { it.id }, { accountName(it) ?: "Не указан" }) { accountId = it }
+            if (kind.movesBetweenAccounts) {
+                EvaSelect("Куда", toAccountId, listOf<Long?>(null) + accounts.map { it.id }, { accountName(it) ?: if (kind == TxKind.WITHDRAWAL) "В наличные" else "Не указано" }) { toAccountId = it }
+            }
+        }
         EvaField("Магазин или получатель", merchant, { merchant = it })
         EvaSelect("Категория", categoryId, listOf<Long?>(null) + categories.map { it.id }, { id ->
             categories.firstOrNull { it.id == id }?.name ?: "По правилам"

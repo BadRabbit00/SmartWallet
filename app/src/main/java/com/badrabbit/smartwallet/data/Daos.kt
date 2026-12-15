@@ -86,6 +86,19 @@ interface TransactionDao {
     @Query("UPDATE transactions SET category_id = :categoryId WHERE merchant_key = :merchantKey")
     suspend fun setCategoryForMerchant(merchantKey: String, categoryId: Long): Int
 
+    /** Счёт последней операции по этой карте — чтобы покупку из кошелька отнести к тому же банку. */
+    @Query("SELECT account_id FROM transactions WHERE card_mask = :mask AND account_id IS NOT NULL ORDER BY occurred_at DESC LIMIT 1")
+    suspend fun accountOfCard(mask: String): Long?
+
+    @Query("SELECT * FROM transactions WHERE account_id IS NULL AND is_manual = 0 ORDER BY occurred_at ASC")
+    suspend fun withoutAccount(): List<TransactionEntity>
+
+    @Query("UPDATE transactions SET account_id = NULL WHERE account_id = :accountId")
+    suspend fun clearAccount(accountId: Long)
+
+    @Query("UPDATE transactions SET to_account_id = NULL WHERE to_account_id = :accountId")
+    suspend fun clearToAccount(accountId: Long)
+
     @Query("SELECT * FROM transactions WHERE category_id IS NULL AND merchant_key IS NOT NULL")
     suspend fun uncategorized(): List<TransactionEntity>
 }
@@ -127,4 +140,43 @@ interface RuleDao {
 
     @Query("SELECT * FROM merchant_rules")
     suspend fun all(): List<MerchantRuleEntity>
+}
+
+@Dao
+interface AccountDao {
+    @Insert
+    suspend fun insert(account: AccountEntity): Long
+
+    @Update
+    suspend fun update(account: AccountEntity)
+
+    @Delete
+    suspend fun delete(account: AccountEntity)
+
+    @Query("SELECT * FROM accounts ORDER BY kind, id")
+    fun observeAll(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts ORDER BY kind, id")
+    suspend fun all(): List<AccountEntity>
+
+    @Query("SELECT * FROM accounts WHERE id = :id")
+    suspend fun byId(id: Long): AccountEntity?
+}
+
+@Dao
+interface PlanDao {
+    @Insert
+    suspend fun insert(plan: PlanEntity): Long
+
+    @Update
+    suspend fun update(plan: PlanEntity)
+
+    @Delete
+    suspend fun delete(plan: PlanEntity)
+
+    @Query("SELECT * FROM plans ORDER BY type, day_of_month, due_day, id")
+    fun observeAll(): Flow<List<PlanEntity>>
+
+    @Query("SELECT * FROM plans")
+    suspend fun all(): List<PlanEntity>
 }

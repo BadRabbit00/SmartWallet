@@ -29,6 +29,8 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     val rules = repo.rules.state(emptyList())
     val failedRaws = repo.failedRaws.state(emptyList())
     val rawCount = repo.rawCount.state(0)
+    val accounts = repo.accounts.state(emptyList())
+    val money = repo.money.state(com.badrabbit.smartwallet.pipeline.MoneyState())
 
     /** Короткое сообщение для показа внизу экрана. */
     val message = MutableStateFlow<String?>(null)
@@ -49,6 +51,26 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     fun rememberMerchant(merchantKey: String, categoryId: Long, applyToPast: Boolean) = io {
         repo.rememberMerchant(merchantKey, categoryId)
         if (applyToPast) "Правило сохранено, обновлено покупок: ${repo.applyToPast(merchantKey, categoryId)}" else "Правило сохранено"
+    }
+
+    fun saveAccount(a: com.badrabbit.smartwallet.data.AccountEntity, balanceMinor: Long?) = io { repo.saveAccount(a, balanceMinor); null }
+    fun deleteAccount(a: com.badrabbit.smartwallet.data.AccountEntity) = io("Счёт удалён") { repo.deleteAccount(a); null }
+    fun acceptBankBalance(accountId: Long) = io("Остаток банка принят") { repo.acceptBankBalance(accountId); null }
+    fun savePlan(p: com.badrabbit.smartwallet.data.PlanEntity) = io { repo.savePlan(p); null }
+    fun deletePlan(p: com.badrabbit.smartwallet.data.PlanEntity) = io { repo.deletePlan(p); null }
+    fun markPlanDone(p: com.badrabbit.smartwallet.data.PlanEntity, toAccountId: Long?) = io { repo.markPlanDone(p, toAccountId); null }
+
+    /** Из операции в ленте: «это зарплата» или «это обязательный платёж» — каждый месяц в то же число. */
+    fun planFromTx(tx: TransactionEntity, type: com.badrabbit.smartwallet.domain.PlanType) = io(
+        if (type.isIncome) "Зарплата добавлена в ожидаемые деньги" else "Добавлено в обязательные платежи",
+    ) {
+        repo.savePlan(
+            com.badrabbit.smartwallet.data.PlanEntity(
+                type = type, name = tx.merchantRaw?.ifBlank { null } ?: type.title, amountMinor = tx.amountMinor,
+                dayOfMonth = com.badrabbit.smartwallet.ui.dayOf(tx.occurredAt).dayOfMonth, merchantKey = tx.merchantKey, accountId = tx.accountId,
+            ),
+        )
+        null
     }
 
     fun saveCategory(c: CategoryEntity) = io { repo.saveCategory(c); null }

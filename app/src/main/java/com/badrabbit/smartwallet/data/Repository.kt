@@ -1,7 +1,14 @@
 package com.badrabbit.smartwallet.data
 
 import androidx.room.withTransaction
+import com.badrabbit.smartwallet.domain.AccountKind
 import com.badrabbit.smartwallet.domain.MatchType
+import com.badrabbit.smartwallet.domain.PlanType
+import com.badrabbit.smartwallet.domain.TxKind
+import com.badrabbit.smartwallet.pipeline.ALMATY
+import com.badrabbit.smartwallet.pipeline.Money
+import com.badrabbit.smartwallet.pipeline.MoneyState
+import java.time.LocalDate
 import com.badrabbit.smartwallet.domain.MerchantNormalizer
 import com.badrabbit.smartwallet.domain.ParseStatus
 import com.badrabbit.smartwallet.domain.MANUAL_SOURCE
@@ -19,6 +26,8 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
     private val rawDao = db.rawDao()
     private val categoryDao = db.categoryDao()
     private val ruleDao = db.ruleDao()
+    private val accountDao = db.accountDao()
+    private val planDao = db.planDao()
 
     val categories: Flow<List<CategoryEntity>> = categoryDao.observeAll()
     val rules: Flow<List<MerchantRuleEntity>> = ruleDao.observeAll()
@@ -30,9 +39,79 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
         txs.map { TxRow(it, it.categoryId?.let(byId::get)) }
     }
 
-    suspend fun seedDefaults() {
-        db.withTransaction { if (categoryDao.count() == 0) categoryDao.insertAll(DEFAULT_CATEGORIES) }
+    val accounts: Flow<List<AccountEntity>> = accountDao.observeAll()
+    val plans: Flow<List<PlanEntity>> = planDao.observeAll()
+
+    /** Деньги на сегодня: остатки, обязательное, свободное и ожидаемое. */
+    val money: Flow<MoneyState> = combine(transactions, categories, accounts, plans, settings.state) { rows, cats, accs, plans, s ->
+        Money.compute(accs, rows, cats, plans, LocalDate.now(ALMATY), s.monthStartDay, s.transferOutIsSpending)
     }
+
+    suspend fun moneyNow(today: LocalDate = LocalDate.now(ALMATY)): MoneyState {
+        val cats = categoryDao.all()
+        val byId = cats.associateBy { it.id }
+        val s = settings.state.value
+        return Money.compute(accountDao.all(), txDao.all().map { TxRow(it, it.categoryId?.let(byId::get)) }, cats, planDao.all(), today, s.monthStartDay, s.transferOutIsSpending)
+    }
+
+    suspend fun seedDefaults(now: Long = System.currentTimeMillis()) {
+        db.withTransaction {
+            if (categoryDao.count() == 0) categoryDao.insertAll(DEFAULT_CATEGORIES)
+            if (accountDao.all().none { it.kind == AccountKind.CASH }) {
+                accountDao.insert(AccountEntity(name = "Наличные", kind = AccountKind.CASH, openingMinor = 0, openingAt = now))
+            }
+        }
+        pipeline.assignAccounts()
+    }
+
+    /** Новый счёт или правка. [balanceMinor] — сколько на счёте прямо сейчас: с этой суммы начинается отсчёт. */
+    suspend fun saveAccount(account: AccountEntity, balanceMinor: Long?, now: Long = System.currentTimeMillis()) {
+        val a = if (balanceMinor != null) account.copy(openingMinor = balanceMinor, openingAt = now) else account
+        if (a.id == 0L) accountDao.insert(a) else accountDao.update(a)
+    }
+
+    suspend fun deleteAccount(account: AccountEntity) = db.withTransaction {
+        txDao.clearAccount(account.id)
+        txDao.clearToAccount(account.id)
+        accountDao.delete(account)
+    }
+
+    /** Расхождение с банком: принять остаток банка как верный и считать дальше от него. */
+    suspend fun acceptBankBalance(accountId: Long) = db.withTransaction {
+        val account = accountDao.byId(accountId) ?: return@withTransaction
+        val state = Money.accountState(account, txDao.all())
+        val at = state.bankSaidAt ?: return@withTransaction
+        accountDao.update(account.copy(openingMinor = state.bankSaysMinor, openingAt = at + 1))
+    }
+
+    suspend fun savePlan(plan: PlanEntity, today: LocalDate = LocalDate.now(ALMATY)) {
+        val p = plan.copy(name = plan.name.trim(), merchantKey = MerchantNormalizer.key(plan.merchantKey))
+        // Новую зарплату ждём со следующего раза: прошедший срок этого месяца считаем полученным.
+        val day = p.dayOfMonth
+        if (p.id == 0L) planDao.insert(if (p.type == PlanType.SALARY && day != null) p.copy(doneDay = Money.lastDue(today, day).toEpochDay()) else p)
+        else planDao.update(p)
+    }
+
+    suspend fun deletePlan(plan: PlanEntity) = planDao.delete(plan)
+
+    /**
+     * «Оплачено» или «Получено». Если указан счёт [toAccountId], поступление записывается на него
+     * (например зарплата наличными). Разовое ожидаемое поступление после этого исчезает.
+     */
+    suspend fun markPlanDone(plan: PlanEntity, toAccountId: Long?, today: LocalDate = LocalDate.now(ALMATY), now: Long = System.currentTimeMillis()) = db.withTransaction {
+        if (plan.type.isIncome && toAccountId != null) {
+            txDao.insert(
+                TransactionEntity(
+                    source = MANUAL_SOURCE, kind = TxKind.TOPUP, amountMinor = plan.amountMinor, currency = "KZT",
+                    merchantRaw = plan.name, merchantKey = MerchantNormalizer.key(plan.name), cardMask = null, occurredAt = now,
+                    categoryId = null, isManual = true, userEdited = true, accountId = toAccountId,
+                ),
+            )
+        }
+        if (plan.type == PlanType.EXPECTED) planDao.delete(plan) else planDao.update(plan.copy(doneDay = today.toEpochDay()))
+    }
+
+    suspend fun unmarkPlan(plan: PlanEntity) = planDao.update(plan.copy(doneDay = null))
 
     /** Сохранить транзакцию, введённую или исправленную руками. [resolvesRawId] — «неразобранный» пуш, который она закрывает. */
     suspend fun saveTransaction(tx: TransactionEntity, resolvesRawId: Long? = null): Long = db.withTransaction {
@@ -40,6 +119,13 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
             merchantRaw = tx.merchantRaw?.trim()?.ifEmpty { null },
             merchantKey = MerchantNormalizer.key(tx.merchantRaw),
             note = tx.note?.trim()?.ifEmpty { null },
+            // Снятие наличных кладёт деньги в «Наличные», если не выбрано другое.
+            toAccountId = when {
+                !tx.kind.movesBetweenAccounts -> null
+                tx.toAccountId != null -> tx.toAccountId
+                tx.kind == TxKind.WITHDRAWAL -> accountDao.all().firstOrNull { it.kind == AccountKind.CASH && it.id != tx.accountId }?.id
+                else -> null
+            },
         )
         val withCategory = normalized.copy(
             categoryId = normalized.categoryId ?: Categorizer.categorize(normalized.merchantKey, ruleDao.all()),

@@ -59,7 +59,7 @@ class StatementTest {
         assertEquals(
             listOf(
                 TxKind.TRANSFER_OUT, TxKind.TRANSFER_IN, TxKind.PURCHASE, TxKind.PURCHASE, TxKind.PURCHASE, TxKind.PURCHASE,
-                TxKind.TOPUP, TxKind.PURCHASE, TxKind.TRANSFER_IN, TxKind.OWN_TRANSFER, null,
+                TxKind.TOPUP, TxKind.PURCHASE, TxKind.TRANSFER_IN, TxKind.WITHDRAWAL, null,
             ),
             rows.map { it.kind },
         )
