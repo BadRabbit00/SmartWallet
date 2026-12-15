@@ -16,8 +16,14 @@ android {
         applicationId = "com.badrabbit.smartwallet"
         minSdk = 31
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        // Номер сборки приходит из CI и растёт с каждым выпуском, чтобы телефон видел обновление.
+        val buildNumber = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
+        // Два канала выпуска: бета (с режимом отладки в настройках) и стабильный (без него).
+        // Имя пакета и подпись общие, так что одна версия ставится поверх другой без потери данных.
+        val beta = System.getenv("RELEASE_CHANNEL") != "stable"
+        versionCode = buildNumber
+        versionName = "1.0.$buildNumber" + if (beta) "-beta" else ""
+        buildConfigField("boolean", "BETA", beta.toString())
     }
 
     // Постоянный ключ подписи приходит из окружения (секреты CI). Без него сборка
@@ -49,6 +55,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     testOptions {

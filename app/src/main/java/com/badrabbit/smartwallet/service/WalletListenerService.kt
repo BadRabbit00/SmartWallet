@@ -4,7 +4,9 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.badrabbit.smartwallet.App
+import com.badrabbit.smartwallet.BuildConfig
 import com.badrabbit.smartwallet.domain.RawNotification
+import com.badrabbit.smartwallet.pipeline.IngestOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,8 +59,14 @@ object ListenerStatus {
 class WalletListenerService : NotificationListenerService() {
     private val app get() = application as App
 
+    /** Пишет в журнал только в бета-сборке и только при включённом режиме отладки. */
+    private inline fun debug(text: () -> String) {
+        if (BuildConfig.BETA && app.settings.state.value.debugMode) DebugLog.add(text())
+    }
+
     override fun onListenerConnected() {
         ListenerStatus.set(true)
+        debug { "Сервис подключён" }
         // Подбираем то, что пришло, пока сервис не работал. Идемпотентность защищает от дублей.
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         active.forEach(::handle)
@@ -67,6 +75,7 @@ class WalletListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         ListenerStatus.set(false)
+        debug { "Сервис отключён системой" }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -84,9 +93,15 @@ class WalletListenerService : NotificationListenerService() {
         Discovery.offer(SeenNotification(pkg, n.channelId, title, text, System.currentTimeMillis()))
 
         // SourceFilter: чужие уведомления (переписки и т.д.) отбрасываются здесь и нигде не хранятся.
-        if (app.settings.kindOf(pkg, n.channelId) == null) return
+        if (app.settings.kindOf(pkg, n.channelId) == null) {
+            debug { "$pkg, канал ${n.channelId ?: "не указан"}: нет среди источников, отброшено" }
+            return
+        }
         // Сводка группы дублирует дочерние уведомления.
-        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
+            debug { "$pkg: сводка группы, пропущено" }
+            return
+        }
 
         val raw = RawNotification(
             packageName = pkg,
@@ -99,6 +114,21 @@ class WalletListenerService : NotificationListenerService() {
             sbnKey = sbn.key,
         )
         app.settings.setLastPushAt(System.currentTimeMillis())
-        app.scope.launch { runCatching { app.pipeline.ingest(raw) } }
+        app.scope.launch {
+            val result = runCatching { app.pipeline.ingest(raw) }
+            debug {
+                val outcome = result.fold(::describe) { "ошибка: ${it.javaClass.simpleName}" }
+                "$pkg, канал ${n.channelId ?: "не указан"}: $outcome"
+            }
+        }
+    }
+
+    private fun describe(outcome: IngestOutcome) = when (outcome) {
+        IngestOutcome.PARSED -> "записано как операция"
+        IngestOutcome.MERGED -> "склеено с уже записанной операцией"
+        IngestOutcome.DUPLICATE -> "повтор, пропущено"
+        IngestOutcome.IGNORED -> "не про деньги, пропущено"
+        IngestOutcome.FAILED -> "не разобрано, лежит в «Неразобранном»"
+        IngestOutcome.NOT_WHITELISTED -> "нет среди источников, отброшено"
     }
 }

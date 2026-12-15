@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "beta: with debug mode in settings; stable: without it"
+        type: choice
+        options: [beta, stable]
+        default: beta
 
 permissions:
   contents: read
@@ -30,7 +36,7 @@ jobs:
           packages: platforms;android-37.2 build-tools;37.0.0 build-tools;36.0.0
       - uses: gradle/actions/setup-gradle@v4
       - name: Tests and manifest check
-        run: ./gradlew :app:testDebugUnitTest :app:verifyDebugNoNetwork --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :app:verifyDebugNoNetwork :app:assembleRelease --stacktrace
       - name: Upload test report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -42,6 +48,12 @@ jobs:
   apk:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+      # A push to main is always a beta; a stable release is started by hand.
+      RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -68,10 +80,24 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew :app:assembleRelease --stacktrace
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$RELEASE_CHANNEL" = stable ]; then
+            version="1.0.$BUILD_NUMBER"; flags="--latest"
+          else
+            version="1.0.$BUILD_NUMBER-beta"; flags="--prerelease"
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "SmartWallet-$version.apk"
+          gh release create "v$version" "SmartWallet-$version.apk" $flags \
+            --target "$GITHUB_SHA" --title "SmartWallet $version" --generate-notes
       - name: Upload APK
+        if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: smartwallet-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: smartwallet-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

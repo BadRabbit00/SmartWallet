@@ -25,10 +25,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.badrabbit.smartwallet.BuildConfig
 import com.badrabbit.smartwallet.data.SourceConfig
 import com.badrabbit.smartwallet.domain.SourceKind
 import com.badrabbit.smartwallet.pipeline.ALMATY
+import com.badrabbit.smartwallet.service.DebugLog
 import com.badrabbit.smartwallet.service.Discovery
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 import java.time.LocalDate
 
 /** Заголовок и пояснение строки настроек. */
@@ -51,6 +55,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     val rawCount by vm.rawCount.collectAsStateWithLifecycle()
     val discoveryUntil by Discovery.until.collectAsStateWithLifecycle()
     val seen by Discovery.seen.collectAsStateWithLifecycle()
+    val debugLog by DebugLog.entries.collectAsStateWithLifecycle()
     val discovering = discoveryUntil > service.now
     var retention by remember(state.rawRetentionDays) { mutableStateOf(state.rawRetentionDays.toString()) }
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
@@ -207,6 +212,34 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                 }
             }
         }
+
+        if (BuildConfig.BETA) item {
+            Column {
+                SegHeader("Отладка", aside = "только в бета-версии")
+                SegRow(0, if (state.debugMode) 2 else 1) {
+                    Sym("build", size = 24, tint = Eva.Fg2)
+                    Label("Режим отладки", "Показывает, какие уведомления пришли и что с ними сделано")
+                    EvaToggle(state.debugMode, { vm.settings.setDebugMode(it); if (!it) DebugLog.clear() })
+                }
+                if (state.debugMode) SegRow(1, 2) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (debugLog.isEmpty()) Text("Пока пусто. Записи появятся с первым уведомлением.", color = Eva.Fg2)
+                        for (e in debugLog.take(DEBUG_ROWS)) {
+                            Column {
+                                Text(DEBUG_TIME.format(Instant.ofEpochMilli(e.at).atZone(ALMATY)), style = EvaType.Xs, color = Eva.Fg3)
+                                Text(e.text, style = EvaType.S)
+                            }
+                        }
+                        if (debugLog.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            EvaButton("Очистить", { DebugLog.clear() }, icon = "delete")
+                        }
+                    }
+                }
+                Note("Журнал хранится только в памяти и пропадает при перезапуске. Тексты уведомлений в него не попадают.")
+            }
+        }
+
+        item { Note("Версия ${BuildConfig.VERSION_NAME}") }
     }
 
     editSource?.let { src ->
@@ -232,6 +265,9 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         )
     }
 }
+
+private const val DEBUG_ROWS = 50
+private val DEBUG_TIME = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 /** Источник: название, вид разбора и необязательный фильтр канала. Удалить можно любой. */
 @Composable

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import com.badrabbit.smartwallet.data.AppDatabase
 import com.badrabbit.smartwallet.ui.MainActivity
@@ -103,6 +104,17 @@ class AppSmokeTest {
         rule.onNodeWithText("Настройки").performClick()
         rule.onNodeWithText("Сервис").assertExists()
         shot("7-settings")
+
+        // Режим отладки есть только в бета-сборке; локальная сборка по умолчанию бета.
+        (androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>() as App).settings.setDebugMode(true)
+        com.badrabbit.smartwallet.service.DebugLog.add("kz.kaspi.mobile, канал не указан: записано как операция")
+        com.badrabbit.smartwallet.service.DebugLog.add("org.telegram.messenger, канал messages: нет среди источников, отброшено")
+        rule.onNode(androidx.compose.ui.test.hasScrollAction())
+            .performScrollToNode(androidx.compose.ui.test.hasText("Очистить"))
+        rule.onNodeWithText("Режим отладки").assertExists()
+        shot("8-debug")
+        (androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>() as App).settings.setDebugMode(false)
+        com.badrabbit.smartwallet.service.DebugLog.clear()
 
         // Шторка операции — последним шагом: закрывать её в тестовой среде незачем.
         rule.onAllNodesWithText("Лента").onFirst().performClick()
