@@ -26,7 +26,7 @@ data class CurrencySummary(
 /** Итоги за период (спека §9). Вся арифметика — в целых числах. */
 object SummaryCalculator {
     const val NO_CATEGORY = "Без категории"
-    const val NO_CARD = "Без карты"
+    const val NO_CARD = "Без счёта"
 
     /**
      * Вклад операции в траты со знаком: покупка +, возврат −, остальное 0.
@@ -45,6 +45,8 @@ object SummaryCalculator {
         previous: List<TxRow>,
         transferOutIsSpending: Boolean,
         topN: Int = 10,
+        /** Названия счетов по id. Банк часто не пишет номер карты, поэтому разбивка идёт по счёту, а карта — запасной вариант. */
+        accountNames: Map<Long, String> = emptyMap(),
     ): List<CurrencySummary> {
         val prevTotals = previous.groupBy { it.tx.currency }
             .mapValues { (_, rows) -> rows.sumOf { spending(it, transferOutIsSpending) } }
@@ -70,7 +72,10 @@ object SummaryCalculator {
                     val c = r.category
                     if (c == null) Triple("none", NO_CATEGORY, null) else Triple("c${c.id}", c.name, c.id)
                 },
-                byCard = slices { r -> r.tx.cardMask?.let { Triple(it, "•••• $it", null) } ?: Triple("none", NO_CARD, null) },
+                byCard = slices { r ->
+                    val account = r.tx.accountId?.let { id -> accountNames[id]?.let { Triple("a$id", it, null) } }
+                    account ?: r.tx.cardMask?.let { Triple(it, "•••• $it", null) } ?: Triple("none", NO_CARD, null)
+                },
                 topMerchants = slices { r ->
                     val name = r.tx.merchantKey ?: r.tx.merchantRaw ?: "—"
                     Triple(name, name, null)

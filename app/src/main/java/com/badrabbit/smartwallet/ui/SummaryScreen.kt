@@ -73,11 +73,13 @@ fun SummaryScreen(vm: WalletViewModel) {
     fun set(p: Period) { fromDay = p.from.toEpochDay(); toDay = p.to.toEpochDay() }
 
     val previous = period.shift(mode, -1)
-    val summaries = remember(rows, period, settings.transferOutIsSpending) {
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
+    val summaries = remember(rows, period, settings.transferOutIsSpending, accounts) {
         SummaryCalculator.summarize(
             rows.filter { period.contains(it.tx.occurredAt) },
             rows.filter { previous.contains(it.tx.occurredAt) },
             settings.transferOutIsSpending,
+            accountNames = accounts.associate { it.id to it.name },
         )
     }
 
@@ -112,7 +114,7 @@ fun SummaryScreen(vm: WalletViewModel) {
             item(key = "total${s.currency}") { TotalCard(s) }
             if (s.incomeCount > 0 || s.previousIncomeMinor != 0L) item(key = "income${s.currency}") { IncomeCard(s) }
             if (s.byCategory.isNotEmpty()) item(key = "cat${s.currency}") { Breakdown("По категориям", s, s.byCategory, categories, "category") }
-            if (s.byCard.isNotEmpty()) item(key = "card${s.currency}") { Breakdown("По картам", s, s.byCard, categories, "credit_card") }
+            if (s.byCard.isNotEmpty()) item(key = "card${s.currency}") { Breakdown("По счетам", s, s.byCard, categories, "credit_card") }
             if (s.topMerchants.isNotEmpty()) item(key = "top${s.currency}") { Breakdown("Топ магазинов", s, s.topMerchants, categories, "payments") }
             if (s.incomeBySender.isNotEmpty()) item(key = "in${s.currency}") { Breakdown("Поступления", s, s.incomeBySender, categories, "savings", income = true) }
         }
