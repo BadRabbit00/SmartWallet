@@ -19,7 +19,20 @@ data class SourceConfig(
     val enabled: Boolean,
     val kind: SourceKind = SourceKind.BANK,
     val channelPrefix: String? = null,
-)
+    /** Каналы, в которые приложение уже что-то присылало. Пустая строка — канал не указан. */
+    val channels: List<String> = emptyList(),
+    /** Каналы, которые человек выключил: их уведомления не разбираются. */
+    val off: Set<String> = emptySet(),
+    /** Каналы, появившиеся уже после «Сохранить»: выключены, пока человек на них не посмотрит. */
+    val fresh: Set<String> = emptySet(),
+    /** Идёт запись примеров по каналам. Выключается кнопкой «Сохранить». */
+    val recording: Boolean = true,
+    /** Размечать уведомления этого приложения моделью на телефоне. */
+    val ai: Boolean = true,
+) {
+    fun accepts(channelId: String?): Boolean =
+        (channelPrefix.isNullOrEmpty() || channelId?.startsWith(channelPrefix) == true) && channelId.orEmpty() !in off
+}
 
 /** Настройки приложения. Сами данные о тратах здесь не хранятся — только конфигурация. */
 class Settings(context: Context) {
@@ -49,9 +62,37 @@ class Settings(context: Context) {
      * Всё, для чего вернулся null, сервис отбрасывает, не сохраняя.
      */
     fun kindOf(packageName: String, channelId: String?): SourceKind? =
-        _sources.value.firstOrNull { it.enabled && it.packageName == packageName }
-            ?.takeIf { s -> s.channelPrefix.isNullOrEmpty() || channelId?.startsWith(s.channelPrefix) == true }
-            ?.kind
+        _sources.value.firstOrNull { it.enabled && it.packageName == packageName }?.takeIf { it.accepts(channelId) }?.kind
+
+    /**
+     * Запоминает канал, из которого пришло уведомление. Возвращает true, если его стоит сохранить
+     * как пример: идёт запись либо канал появился после «Сохранить» и ждёт решения человека.
+     * Такой новый канал сразу выключен: неизвестно, операции в нём или реклама.
+     */
+    fun noteChannel(packageName: String, channelId: String?): Boolean {
+        val s = _sources.value.firstOrNull { it.enabled && it.packageName == packageName } ?: return false
+        if (!s.channelPrefix.isNullOrEmpty() && channelId?.startsWith(s.channelPrefix) != true) return false
+        val key = channelId.orEmpty()
+        if (key in s.channels) return s.recording || key in s.fresh
+        saveSource(
+            if (s.recording) s.copy(channels = s.channels + key)
+            else s.copy(channels = s.channels + key, off = s.off + key, fresh = s.fresh + key),
+        )
+        return true
+    }
+
+    /** Включает или выключает канал. Решение человека снимает с канала пометку «новый». */
+    fun setChannelEnabled(packageName: String, channelId: String, enabled: Boolean) {
+        source(packageName)?.let { saveSource(it.copy(off = if (enabled) it.off - channelId else it.off + channelId, fresh = it.fresh - channelId)) }
+    }
+
+    fun setRecording(packageName: String, recording: Boolean) {
+        source(packageName)?.let { saveSource(it.copy(recording = recording)) }
+    }
+
+    fun setSourceAi(packageName: String, ai: Boolean) {
+        source(packageName)?.let { saveSource(it.copy(ai = ai)) }
+    }
 
     fun source(packageName: String): SourceConfig? = _sources.value.firstOrNull { it.packageName == packageName }
 
@@ -101,15 +142,27 @@ class Settings(context: Context) {
                 p[0], p[1], p[2] == "1",
                 kind = p.getOrNull(3)?.let { k -> SourceKind.entries.firstOrNull { it.name == k } } ?: SourceKind.BANK,
                 channelPrefix = p.getOrNull(4)?.ifEmpty { null },
+                channels = p.getOrNull(5)?.let(::unpack).orEmpty(),
+                off = p.getOrNull(6)?.let(::unpack).orEmpty().toSet(),
+                fresh = p.getOrNull(7)?.let(::unpack).orEmpty().toSet(),
+                recording = p.getOrNull(8) != "0",
+                ai = p.getOrNull(9) != "0",
             )
         }
     }
+
+    // Список каналов в одной ячейке: «+» перед каждым, чтобы пустое имя канала не терялось.
+    private fun pack(v: Collection<String>) = v.joinToString(SEP) { "+" + it.replace('\t', ' ').replace('\n', ' ').replace(SEP, " ") }
+    private fun unpack(v: String) = if (v.isEmpty()) emptyList() else v.split(SEP).map { it.removePrefix("+") }
 
     private fun saveSources(list: List<SourceConfig>) {
         fun clean(v: String) = v.replace('\t', ' ').replace('\n', ' ')
         prefs.edit {
             putString(K_SOURCES, list.joinToString("\n") {
-                listOf(it.packageName, clean(it.label), if (it.enabled) "1" else "0", it.kind.name, clean(it.channelPrefix.orEmpty())).joinToString("\t")
+                listOf(
+                    it.packageName, clean(it.label), if (it.enabled) "1" else "0", it.kind.name, clean(it.channelPrefix.orEmpty()),
+                    pack(it.channels), pack(it.off), pack(it.fresh), if (it.recording) "1" else "0", if (it.ai) "1" else "0",
+                ).joinToString("\t")
             })
         }
         _sources.value = list
@@ -117,6 +170,7 @@ class Settings(context: Context) {
 
     companion object {
         const val DEFAULT_RETENTION_DAYS = 90
+        private const val SEP = "\u001f"
         private const val K_SOURCES = "sources"
         private const val K_TRANSFER = "transfer_out_is_spending"
         private const val K_LOCK = "lock_enabled"

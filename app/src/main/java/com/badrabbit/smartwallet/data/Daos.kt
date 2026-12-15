@@ -235,3 +235,25 @@ interface TemplateDao {
     @Query("SELECT * FROM templates WHERE package = :packageName ORDER BY id")
     suspend fun forPackage(packageName: String): List<TemplateEntity>
 }
+
+@Dao
+interface ChannelSampleDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(sample: ChannelSampleEntity): Long
+
+    /** Оставляет в канале только [keep] самых свежих примеров. */
+    @Query(
+        "DELETE FROM channel_samples WHERE package = :packageName AND channel_id = :channelId AND id NOT IN " +
+            "(SELECT id FROM channel_samples WHERE package = :packageName AND channel_id = :channelId ORDER BY post_time DESC, id DESC LIMIT :keep)",
+    )
+    suspend fun trim(packageName: String, channelId: String, keep: Int)
+
+    @Query("DELETE FROM channel_samples WHERE package = :packageName")
+    suspend fun deleteFor(packageName: String)
+
+    @Query("SELECT * FROM channel_samples ORDER BY post_time DESC, id DESC")
+    fun observeAll(): Flow<List<ChannelSampleEntity>>
+
+    @Query("SELECT * FROM channel_samples ORDER BY post_time DESC, id DESC")
+    suspend fun all(): List<ChannelSampleEntity>
+}

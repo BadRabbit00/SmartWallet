@@ -171,6 +171,8 @@ class MoneyTest {
         var kaspi = db.accountDao().all().single { it.kind == AccountKind.BANK }
         assertEquals("Kaspi Gold", kaspi.name) // счёт называется как продукт в заголовке уведомления
         assertNull(kaspi.openingMinor) // остаток пока неизвестен
+        // Карта привязана к счёту: только так оплата из кошелька склеивается с уведомлением банка.
+        db.cardDao().upsert(com.badrabbit.smartwallet.data.CardEntity(accountId = kaspi.id, name = "Kaspi Gold", mask = "1234"))
 
         pipeline.ingest(raw(KASPI, "Kaspi Gold", "Покупка: 12 450 ₸ MAGNUM Доступно: 215 300 ₸", at = now + 60_000, key = "b"))
         pipeline.ingest(raw(WALLET, "Magnum", "12 450,00 ₸ с карты Kaspi Gold ••1234", at = now + 120_000, key = "c", channel = PURCHASES))

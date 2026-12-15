@@ -245,7 +245,7 @@ class Pipeline(
                     txDao.dedupCandidates(
                         new.amountMinor, new.currency,
                         new.occurredAt - Deduplicator.WINDOW_MS, new.occurredAt + Deduplicator.WINDOW_MS,
-                    ),
+                    ).filter { sameMoney(it, new) },
                 )
                 rawDao.setStatus(raw.id, ParseStatus.PARSED, parser.version, null)
                 if (target != null) {
@@ -261,6 +261,28 @@ class Pipeline(
                 }
             }
         }
+    }
+
+    /**
+     * Банк операции. У уведомления банка это его приложение. Кошелёк банк не называет, поэтому
+     * берём банк счёта, к которому привязана карта; не привязана — банк неизвестен, гадать не будем.
+     * У квитанции — банк счёта, найденного по её тексту.
+     */
+    private suspend fun bankOf(tx: TransactionEntity): String? {
+        tx.mergedSources.firstOrNull(::isBankKey)?.let { return packageOfKey(it) }
+        val wallet = tx.source.startsWith(SourceKind.WALLET.name + ":")
+        val accountId = if (wallet) tx.cardMask?.let { cardDao.byMask(it) }?.accountId else tx.accountId
+        return accountId?.let { accountDao.byId(it) }?.packageName
+    }
+
+    /**
+     * Два уведомления считаются одной операцией, только если они про одни и те же деньги:
+     * та же карта либо тот же банк. Иначе две покупки на одинаковую сумму с разных карт слиплись бы.
+     */
+    private suspend fun sameMoney(a: TransactionEntity, b: TransactionEntity): Boolean {
+        if (a.cardMask != null && a.cardMask == b.cardMask) return true
+        val bank = bankOf(a) ?: return false
+        return bank == bankOf(b)
     }
 
     /** Счёт банка по пакету его приложения; для нового банка счёт создаётся сам. */

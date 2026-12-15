@@ -32,6 +32,8 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     val ignoredRaws = repo.ignoredRaws.state(emptyList())
     val templates = repo.templates.state(emptyList())
     val ai = (app as App).ai
+    val channelSamples = repo.channelSamples.state(emptyList())
+    fun removeSource(packageName: String) = io { repo.removeSource(packageName); null }
 
     fun saveTemplate(t: com.badrabbit.smartwallet.data.TemplateEntity) = io {
         val n = repo.saveTemplate(t)

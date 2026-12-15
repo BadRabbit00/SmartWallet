@@ -10,9 +10,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 @Database(
     entities = [
         RawNotificationEntity::class, TransactionEntity::class, MerchantRuleEntity::class, CategoryEntity::class,
-        AccountEntity::class, PlanEntity::class, CardEntity::class, TemplateEntity::class,
+        AccountEntity::class, PlanEntity::class, CardEntity::class, TemplateEntity::class, ChannelSampleEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -25,6 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun planDao(): PlanDao
     abstract fun cardDao(): CardDao
     abstract fun templateDao(): TemplateDao
+    abstract fun channelSampleDao(): ChannelSampleDao
 
     companion object {
         const val NAME = "smartwallet.db"
@@ -64,6 +65,15 @@ abstract class AppDatabase : RoomDatabase() {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS `templates` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `package` TEXT NOT NULL, `kind` TEXT NOT NULL, `sample` TEXT NOT NULL, `marks` TEXT NOT NULL, `created_at` INTEGER NOT NULL)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_templates_package` ON `templates` (`package`)")
+                }
+            },
+            // Версия 6: значки счетов и платежей, примеры уведомлений по каналам.
+            object : androidx.room.migration.Migration(5, 6) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE accounts ADD COLUMN icon TEXT")
+                    db.execSQL("ALTER TABLE plans ADD COLUMN icon TEXT")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `channel_samples` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `package` TEXT NOT NULL, `channel_id` TEXT NOT NULL, `title` TEXT, `text` TEXT, `post_time` INTEGER NOT NULL)")
+                    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_channel_samples_package_channel_id_post_time` ON `channel_samples` (`package`, `channel_id`, `post_time`)")
                 }
             },
         )

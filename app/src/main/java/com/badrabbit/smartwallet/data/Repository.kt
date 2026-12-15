@@ -52,6 +52,21 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
         txs.map { TxRow(it, it.categoryId?.let(byId::get)) }
     }
 
+    val channelSamples: Flow<List<ChannelSampleEntity>> = db.channelSampleDao().observeAll()
+
+    /** Пример уведомления для экрана каналов: в канале остаются только последние [SAMPLES_PER_CHANNEL]. */
+    suspend fun recordSample(packageName: String, channelId: String, title: String?, text: String?, postTime: Long) = db.withTransaction {
+        val dao = db.channelSampleDao()
+        if (dao.insert(ChannelSampleEntity(packageName = packageName, channelId = channelId, title = title, text = text, postTime = postTime)) != -1L) {
+            dao.trim(packageName, channelId, SAMPLES_PER_CHANNEL)
+        }
+    }
+
+    suspend fun removeSource(packageName: String) {
+        settings.removeSource(packageName)
+        db.channelSampleDao().deleteFor(packageName)
+    }
+
     val accounts: Flow<List<AccountEntity>> = accountDao.observeAll()
     val plans: Flow<List<PlanEntity>> = planDao.observeAll()
     val cards: Flow<List<CardEntity>> = db.cardDao().observeAll()
@@ -234,4 +249,8 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
     }
 
     suspend fun exportRawSamples(out: Writer) = Export.writeRawSamples(rawDao.all(), out)
+
+    companion object {
+        const val SAMPLES_PER_CHANNEL = 5
+    }
 }

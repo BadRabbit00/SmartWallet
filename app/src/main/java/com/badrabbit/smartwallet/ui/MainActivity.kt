@@ -169,7 +169,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
 }
 
 private enum class Tab(val title: String, val icon: String) {
-    FEED("Лента", "receipt_long"),
+    HOME("Главная", "home"),
     UNPARSED("Разбор", "fact_check"),
     SUMMARY("Итоги", "bar_chart"),
     CATEGORIES("Категории", "category"),
@@ -250,12 +250,12 @@ private fun AddMenu(open: Boolean, onToggle: () -> Unit, items: List<Triple<Stri
 private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBattery: () -> Unit) {
     val vm: WalletViewModel = viewModel()
     val activity = androidx.activity.compose.LocalActivity.current as MainActivity
-    var tab by rememberSaveable { mutableStateOf(Tab.FEED) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var adding by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf<com.badrabbit.smartwallet.data.TransactionEntity?>(null) }
-    var showMoney by rememberSaveable { mutableStateOf(false) }
+    var showFeed by rememberSaveable { mutableStateOf(false) }
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
@@ -286,6 +286,10 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
     }
     val service = ServiceState(access, connected && access, state.lastPushAt, now, battery)
 
+    // «Назад» с любой вкладки ведёт на главную, а не закрывает приложение: закрытие заперло бы его,
+    // и пришлось бы заново подтверждать личность.
+    androidx.activity.compose.BackHandler(enabled = addMenu || tab != Tab.HOME) { if (addMenu) addMenu = false else tab = Tab.HOME }
+
     Scaffold(
         containerColor = Color.Transparent,
         contentColor = Eva.Fg,
@@ -301,7 +305,7 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
             }
         },
         floatingActionButton = {
-            if (tab == Tab.FEED && !showMoney) {
+            if (tab == Tab.HOME) {
                 AddMenu(
                     open = addMenu, onToggle = { addMenu = !addMenu },
                     items = listOf(
@@ -312,12 +316,12 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
                 )
             }
         },
-        bottomBar = { EvaNavBar(tab, pending) { tab = it; showMoney = false } },
+        bottomBar = { EvaNavBar(tab, pending) { tab = it; showFeed = false; addMenu = false } },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).then(if (addMenu && AddMenuStyle.blur > 0) Modifier.blur(AddMenuStyle.blur.dp) else Modifier)) {
-            if (showMoney) MoneyScreen(vm) { showMoney = false }
-            else when (tab) {
-                Tab.FEED -> FeedScreen(vm, service, onOpenAccess, onBattery) { showMoney = true }
+            when (tab) {
+                Tab.HOME -> if (showFeed) FeedScreen(vm, service, onOpenAccess, onBattery) { showFeed = false }
+                else HomeScreen(vm, service, onOpenAccess, onBattery) { showFeed = true }
                 Tab.UNPARSED -> UnparsedScreen(vm)
                 Tab.SUMMARY -> SummaryScreen(vm)
                 Tab.CATEGORIES -> CategoriesScreen(vm)

@@ -83,8 +83,10 @@ fun TemplateDialog(vm: WalletViewModel, raw: RawNotificationEntity, existing: Te
         aiBusy = false
     }
 
+    // Разметка включена в целом и не выключена для этого приложения.
+    val aiOn = settings.aiMarkup && vm.settings.source(raw.packageName)?.ai != false
     LaunchedEffect(raw.packageName) { recent = vm.recentRaws(raw.packageName) }
-    LaunchedEffect(text) { if (settings.aiMarkup && existing == null) askAi() }
+    LaunchedEffect(text) { if (aiOn && existing == null) askAi() }
 
     val marks = Templates.marksOf(blocks, fields)
     val compiled = remember(marks) { Templates.compile(text, marks) }
@@ -96,7 +98,7 @@ fun TemplateDialog(vm: WalletViewModel, raw: RawNotificationEntity, existing: Te
     EvaDialog(
         if (existing == null) "Научить разбирать" else "Шаблон разбора", onDismiss,
         actions = {
-            if (settings.aiMarkup) EvaButton(if (aiBusy) "Думает" else "Спросить ИИ", { askAi() }, kind = Btn.Text, enabled = !aiBusy)
+            if (aiOn) EvaButton(if (aiBusy) "Думает" else "Спросить ИИ", { askAi() }, kind = Btn.Text, enabled = !aiBusy)
             EvaButton("Отмена", onDismiss, kind = Btn.Text)
             EvaButton("Сохранить", enabled = own != null, kind = Btn.Pri, onClick = {
                 vm.saveTemplate(

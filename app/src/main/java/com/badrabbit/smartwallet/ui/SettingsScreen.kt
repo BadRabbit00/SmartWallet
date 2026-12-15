@@ -73,6 +73,9 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
     var editSource by remember { mutableStateOf<SourceConfig?>(null) }
     var pickApp by remember { mutableStateOf(false) }
+    val samples by vm.channelSamples.collectAsStateWithLifecycle()
+    var openApp by rememberSaveable { mutableStateOf<String?>(null) }
+    var channel by remember { mutableStateOf<Pair<String, String>?>(null) }
     val templates by vm.templates.collectAsStateWithLifecycle()
     var editTemplate by remember { mutableStateOf<TemplateEntity?>(null) }
     var aiState by remember { mutableStateOf<AiState?>(null) }
@@ -84,6 +87,11 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
 
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
+
+    channel?.let { (pkg, id) ->
+        ChannelScreen(vm, pkg, id) { channel = null }
+        return
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
         item { PageTitle("Настройки") }
@@ -119,24 +127,27 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         }
 
         if (tab == SettingsTab.BANKS) item {
+            SegHeader("Приложения", Modifier.padding(top = 8.dp), count = sources.count { it.enabled }.toString(), aside = "откуда читаем уведомления")
+            if (sources.isEmpty()) EmptyRow("Приложений нет. Добавь банк кнопкой ниже.")
+        }
+        if (tab == SettingsTab.BANKS) for (src in sources) item(key = "app${src.packageName}") {
+            AppCard(
+                src, samples.filter { it.packageName == src.packageName }, open = openApp == src.packageName,
+                aiOn = state.aiMarkup && aiState != AiState.UNAVAILABLE, settings = vm.settings,
+                onToggle = { openApp = if (openApp == src.packageName) null else src.packageName },
+                onEdit = { editSource = src }, onChannel = { channel = src.packageName to it },
+            )
+        }
+        if (tab == SettingsTab.BANKS) item {
             Column {
-                SegHeader("Источники", count = sources.count { it.enabled }.toString(), aside = "белый список")
-                if (sources.isEmpty()) EmptyRow("Источников нет. Добавь приложение через поиск ниже.")
-                SegList(sources, onClick = { editSource = it }) { s ->
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(s.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(s.packageName, style = EvaType.Xs, color = Eva.Fg3, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            EvaTag(s.kind.title)
-                            s.channelPrefix?.let { EvaTag("канал: $it") }
-                        }
-                    }
-                    EvaToggle(s.enabled, { vm.settings.setSourceEnabled(s.packageName, it) })
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     EvaButton("Выбрать приложение", { pickApp = true }, icon = "add")
                 }
-                Note("Нажми на источник, чтобы изменить вид разбора, канал или удалить его. Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
+                Note(
+                    "После добавления приложение записывает по ${com.badrabbit.smartwallet.data.Repository.SAMPLES_PER_CHANNEL} последних уведомлений на каждый канал. " +
+                        "Походи с ним, потом открой каналы, выключи лишние (новости, реклама) и нажми «Сохранить». " +
+                        "Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.",
+                )
             }
         }
 
@@ -336,7 +347,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         AppPickerDialog(
             known = sources.map { it.packageName }.toSet(),
             onDismiss = { pickApp = false },
-            onPick = { pickApp = false; editSource = SourceConfig(it.packageName, it.label, true) },
+            onPick = { pickApp = false; editSource = SourceConfig(it.packageName, it.label, true); openApp = it.packageName },
         )
     }
 
@@ -345,7 +356,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
             src, isNew = sources.none { it.packageName == src.packageName },
             onDismiss = { editSource = null },
             onSave = { vm.settings.saveSource(it); editSource = null },
-            onDelete = { vm.settings.removeSource(src.packageName); editSource = null },
+            onDelete = { vm.removeSource(src.packageName); editSource = null },
         )
     }
 

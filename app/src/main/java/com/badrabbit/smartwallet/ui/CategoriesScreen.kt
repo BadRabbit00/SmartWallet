@@ -69,6 +69,9 @@ private fun LimitBar(spentMinor: Long, limitMinor: Long) {
     }
 }
 
+/** Сколько правил видно на экране категорий; остальные открываются отдельным списком по «Показать ещё». */
+const val RULES_SHORT = 5
+
 /** Категории и правила «магазин → категория»: создание, правка, удаление. */
 @Composable
 fun CategoriesScreen(vm: WalletViewModel) {
@@ -84,9 +87,17 @@ fun CategoriesScreen(vm: WalletViewModel) {
         Budget.spentByCategory(rows, periodStart, today.plusDays(1), state.transferOutIsSpending)
     }
 
+    var allRules by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = allRules) { allRules = false }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
-        item { PageTitle("Категории и правила") }
         item {
+            if (allRules) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                EvaIconButton("chevron_left", "Назад", { allRules = false })
+                PageTitle("Все правила")
+            } else PageTitle("Категории и правила")
+        }
+        if (!allRules) item {
             Column {
                 SegHeader("Категории", count = categories.size.toString(), aside = "лимиты с ${shortDate(periodStart)}")
                 SegList(categories, onClick = { editCategory = it }) { c ->
@@ -106,9 +117,10 @@ fun CategoriesScreen(vm: WalletViewModel) {
         }
         item {
             Column {
-                SegHeader("Правила", count = rules.size.toString(), aside = "магазин → категория")
+                SegHeader("Правила", count = rules.size.toString(), aside = if (!allRules && rules.size > RULES_SHORT) "показаны первые $RULES_SHORT" else "магазин → категория")
                 if (rules.isEmpty()) EmptyRow("Правил пока нет. Они появляются, когда ты назначаешь категорию покупке и выбираешь «Запомнить».")
-                SegList(rules, onClick = { editRule = it }) { r ->
+                val shown = if (allRules) rules else rules.take(RULES_SHORT)
+                SegList(shown, onClick = { editRule = it }) { r ->
                     val c = categories.firstOrNull { it.id == r.categoryId }
                     CategoryIcon(c)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -117,8 +129,9 @@ fun CategoriesScreen(vm: WalletViewModel) {
                     }
                     EvaTag(c?.name ?: "нет категории")
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-                    EvaButton("Применить к операциям", { vm.applyRules() }, kind = Btn.Text)
+                FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    EvaButton("Применить", { vm.applyRules() }, kind = Btn.Text)
+                    if (!allRules && rules.size > RULES_SHORT) EvaButton("Показать ещё", { allRules = true })
                     EvaButton(
                         "Добавить правило", icon = "add", enabled = categories.isNotEmpty(),
                         onClick = { editRule = MerchantRuleEntity(pattern = "", matchType = MatchType.PREFIX, categoryId = categories.first().id) },
