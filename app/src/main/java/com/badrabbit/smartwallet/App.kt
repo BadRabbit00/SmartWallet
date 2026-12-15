@@ -18,8 +18,9 @@ open class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val settings by lazy { Settings(this) }
     val database by lazy { openDatabase() }
-    val pipeline by lazy { Pipeline(database, settings::kindOf) }
+    val pipeline by lazy { Pipeline(database, { pkg -> settings.source(pkg)?.label ?: pkg }, settings::kindOf) }
     val receiptReader by lazy { com.badrabbit.smartwallet.receipt.ReceiptReader(this) }
+    val shareImport by lazy { com.badrabbit.smartwallet.receipt.ShareImport(receiptReader, pipeline) }
     val repository by lazy { Repository(database, settings, pipeline) }
 
     /** В тестах подменяется на базу в памяти: SQLCipher там не загрузить. */
@@ -30,6 +31,8 @@ open class App : Application() {
         scope.launch {
             repository.seedDefaults()
             repository.purgeOldRaw()
+            runCatching { com.badrabbit.smartwallet.service.Reminders.check(this@App) }
         }
+        runCatching { com.badrabbit.smartwallet.service.Reminders.schedule(this) }
     }
 }

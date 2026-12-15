@@ -8,8 +8,11 @@ import androidx.room.TypeConverters
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
-    entities = [RawNotificationEntity::class, TransactionEntity::class, MerchantRuleEntity::class, CategoryEntity::class],
-    version = 1,
+    entities = [
+        RawNotificationEntity::class, TransactionEntity::class, MerchantRuleEntity::class, CategoryEntity::class,
+        AccountEntity::class, PlanEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -18,9 +21,31 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun categoryDao(): CategoryDao
     abstract fun ruleDao(): RuleDao
+    abstract fun accountDao(): AccountDao
+    abstract fun planDao(): PlanDao
 
     companion object {
         const val NAME = "smartwallet.db"
+
+        /** Версия 2: лимит и признак «обязательная» у категории. */
+        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>(
+            object : androidx.room.migration.Migration(1, 2) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE categories ADD COLUMN limit_minor INTEGER")
+                    db.execSQL("ALTER TABLE categories ADD COLUMN mandatory INTEGER NOT NULL DEFAULT 0")
+                }
+            },
+            // Версия 3: счета, планы (обязательные платежи, зарплаты, ожидаемое) и привязка операции к счёту.
+            object : androidx.room.migration.Migration(2, 3) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `accounts` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `kind` TEXT NOT NULL, `package` TEXT, `product` TEXT, `opening_minor` INTEGER, `opening_at` INTEGER NOT NULL)")
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `plans` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, `name` TEXT NOT NULL, `amount_minor` INTEGER NOT NULL, `day_of_month` INTEGER, `due_day` INTEGER, `merchant_key` TEXT, `account_id` INTEGER, `done_day` INTEGER)")
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN account_id INTEGER")
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN to_account_id INTEGER")
+                    db.execSQL("ALTER TABLE transactions ADD COLUMN available_minor INTEGER")
+                }
+            },
+        )
 
         /** Шифрованная база: SQLCipher, ключ лежит в Android Keystore (спека §11). */
         fun openEncrypted(context: Context): AppDatabase {
@@ -28,6 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
             val factory = SupportOpenHelperFactory(DbKey.getOrCreate(context))
             return Room.databaseBuilder(context, AppDatabase::class.java, NAME)
                 .openHelperFactory(factory)
+                .addMigrations(*MIGRATIONS)
                 .build()
         }
     }

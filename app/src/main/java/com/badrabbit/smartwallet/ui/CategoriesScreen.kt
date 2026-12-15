@@ -1,5 +1,10 @@
 package com.badrabbit.smartwallet.ui
 
+import androidx.compose.foundation.layout.height
+import com.badrabbit.smartwallet.pipeline.ALMATY
+import com.badrabbit.smartwallet.pipeline.Average
+import com.badrabbit.smartwallet.pipeline.Budget
+import java.time.LocalDate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +52,23 @@ private fun matchTitle(t: MatchType) = when (t) {
     MatchType.REGEX -> "регулярное выражение"
 }
 
+/** Полоска лимита: сколько потрачено из лимита; при превышении меняет цвет. */
+@Composable
+private fun LimitBar(spentMinor: Long, limitMinor: Long) {
+    val over = spentMinor > limitMinor
+    val part = if (limitMinor <= 0) 0f else (spentMinor.coerceAtLeast(0).toFloat() / limitMinor).coerceIn(0f, 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Eva.Surf3)) {
+            Box(Modifier.fillMaxWidth(part).height(4.dp).clip(CircleShape).background(if (over) Eva.OnLateC else Eva.Pri))
+        }
+        Text(
+            if (over) "${money(spentMinor, "KZT")} из ${money(limitMinor, "KZT")}, перерасход ${money(spentMinor - limitMinor, "KZT")}"
+            else "${money(spentMinor, "KZT")} из ${money(limitMinor, "KZT")}, осталось ${money(limitMinor - spentMinor, "KZT")}",
+            style = EvaType.Xs, color = if (over) Eva.OnLateC else Eva.Fg3,
+        )
+    }
+}
+
 /** Категории и правила «магазин → категория»: создание, правка, удаление. */
 @Composable
 fun CategoriesScreen(vm: WalletViewModel) {
@@ -54,15 +76,26 @@ fun CategoriesScreen(vm: WalletViewModel) {
     val rules by vm.rules.collectAsStateWithLifecycle()
     var editCategory by remember { mutableStateOf<CategoryEntity?>(null) }
     var editRule by remember { mutableStateOf<MerchantRuleEntity?>(null) }
+    val rows by vm.transactions.collectAsStateWithLifecycle()
+    val state by vm.settings.state.collectAsStateWithLifecycle()
+    val today = LocalDate.now(ALMATY)
+    val periodStart = Budget.periodStart(today, state.monthStartDay)
+    val spent = remember(rows, periodStart, state.transferOutIsSpending) {
+        Budget.spentByCategory(rows, periodStart, today.plusDays(1), state.transferOutIsSpending)
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
         item { PageTitle("Категории и правила") }
         item {
             Column {
-                SegHeader("Категории", count = categories.size.toString())
+                SegHeader("Категории", count = categories.size.toString(), aside = "лимиты с ${shortDate(periodStart)}")
                 SegList(categories, onClick = { editCategory = it }) { c ->
                     CategoryIcon(c)
-                    Text(c.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        c.limitMinor?.let { limit -> LimitBar(spent[c.id] ?: 0, limit) }
+                    }
+                    if (c.mandatory) EvaTag("обязательная")
                     if (!c.countsAsSpending) EvaTag("не трата")
                     Sym("chevron_right", tint = Eva.Fg3)
                 }
@@ -95,18 +128,21 @@ fun CategoriesScreen(vm: WalletViewModel) {
         }
     }
 
-    editCategory?.let { c -> CategoryDialog(c, { editCategory = null }, { vm.saveCategory(it); editCategory = null }, { vm.deleteCategory(c); editCategory = null }) }
+    editCategory?.let { c -> CategoryDialog(c, Budget.averages(rows, c.id, today, state.transferOutIsSpending), { editCategory = null }, { vm.saveCategory(it); editCategory = null }, { vm.deleteCategory(c); editCategory = null }) }
     editRule?.let { r -> RuleDialog(r, categories, { editRule = null }, { vm.saveRule(it); editRule = null }, { vm.deleteRule(r); editRule = null }) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryDialog(initial: CategoryEntity, onDismiss: () -> Unit, onSave: (CategoryEntity) -> Unit, onDelete: () -> Unit) {
+private fun CategoryDialog(initial: CategoryEntity, averages: List<Average>, onDismiss: () -> Unit, onSave: (CategoryEntity) -> Unit, onDelete: () -> Unit) {
     var name by remember { mutableStateOf(initial.name) }
     var icon by remember { mutableStateOf(initial.icon) }
     var tone by remember { mutableStateOf(initial.color) }
     var counts by remember { mutableStateOf(initial.countsAsSpending) }
+    var mandatory by remember { mutableStateOf(initial.mandatory) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var limit by remember { mutableStateOf(initial.limitMinor?.let { (it / 100).toString() }.orEmpty()) }
+    val suggested = Budget.suggestLimit(averages)
 
     EvaDialog(
         if (initial.id == 0L) "Новая категория" else "Категория",
@@ -115,13 +151,30 @@ private fun CategoryDialog(initial: CategoryEntity, onDismiss: () -> Unit, onSav
             if (initial.id != 0L) EvaButton("Удалить", { confirmDelete = true }, kind = Btn.Text, icon = "delete")
             EvaButton("Отмена", onDismiss, kind = Btn.Text)
             EvaButton("Сохранить", enabled = name.isNotBlank(), kind = Btn.Pri, onClick = {
-                onSave(initial.copy(name = name.trim(), icon = icon, color = tone, countsAsSpending = counts))
+                onSave(initial.copy(name = name.trim(), icon = icon, color = tone, countsAsSpending = counts, mandatory = mandatory, limitMinor = limit.toLongOrNull()?.takeIf { it > 0 }?.times(100)))
             })
         },
     ) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ToneIcon(icon, tone, size = 48)
             EvaField("Название", name, { name = it }, Modifier.weight(1f))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            EvaField(
+                "Лимит на месяц, ₸", limit, { v -> limit = v.filter { it.isDigit() }.take(9) },
+                keyboard = KeyboardType.Number, hint = "Пусто — без лимита",
+            )
+            if (averages.isNotEmpty()) {
+                Text("Средний расход в месяц, если считать за период. Нажми, чтобы взять как лимит.", style = EvaType.Xs, color = Eva.Fg3)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (a in averages) EvaChip("${a.window.title}: ${money(a.monthlyMinor / 100 * 100, "KZT")}", false, { limit = ((a.monthlyMinor + 99) / 100).toString() })
+                }
+                if (suggested != null && limit.isBlank()) {
+                    EvaButton("Предложить лимит: ${money(suggested, "KZT")}", { limit = (suggested / 100).toString() }, kind = Btn.Text)
+                }
+            } else if (initial.id != 0L) {
+                Text("Средние появятся, когда накопится хотя бы неделя операций.", style = EvaType.Xs, color = Eva.Fg3)
+            }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Значок", style = EvaType.S, color = Eva.Fg2)
@@ -153,6 +206,13 @@ private fun CategoryDialog(initial: CategoryEntity, onDismiss: () -> Unit, onSav
                 Text("Выключи для переводов себе и подобного", style = EvaType.Xs, color = Eva.Fg3)
             }
             EvaToggle(counts, { counts = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Обязательная")
+                Text("Её лимит (а без лимита — средний расход) откладывается и не входит в свободные деньги", style = EvaType.Xs, color = Eva.Fg3)
+            }
+            EvaToggle(mandatory, { mandatory = it })
         }
     }
     if (confirmDelete) {

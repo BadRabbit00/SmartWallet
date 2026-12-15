@@ -1,6 +1,7 @@
 package com.badrabbit.smartwallet.pipeline
 
 import com.badrabbit.smartwallet.data.TransactionEntity
+import com.badrabbit.smartwallet.domain.STATEMENT_SOURCE
 import com.badrabbit.smartwallet.domain.isBankKey
 import kotlin.math.abs
 
@@ -17,6 +18,7 @@ object Deduplicator {
     fun findTarget(new: TransactionEntity, candidates: List<TransactionEntity>): TransactionEntity? = candidates
         .filter { c ->
             !c.isManual &&
+                c.source != STATEMENT_SOURCE && // у строки выписки нет времени, только дата
                 c.amountMinor == new.amountMinor &&
                 c.currency == new.currency &&
                 c.kind == new.kind &&
@@ -39,6 +41,9 @@ object Deduplicator {
             merchantKey = if (merchantFromPrimary) primary.merchantKey else secondary.merchantKey,
             cardMask = primary.cardMask ?: secondary.cardMask,
             occurredAt = minOf(existing.occurredAt, new.occurredAt),
+            accountId = primary.accountId ?: secondary.accountId,
+            toAccountId = primary.toAccountId ?: secondary.toAccountId,
+            availableMinor = primary.availableMinor ?: secondary.availableMinor,
         )
     }
 }

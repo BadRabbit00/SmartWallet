@@ -23,6 +23,10 @@ const val MANUAL_SOURCE = "MANUAL"
 const val RECEIPT_PACKAGE = "receipt"
 const val RECEIPT_SOURCE = "RECEIPT:$RECEIPT_PACKAGE"
 
+/** Операция, взятая из банковской выписки, которой поделились с приложением. */
+const val STATEMENT_PACKAGE = "statement"
+const val STATEMENT_SOURCE = "STATEMENT:$STATEMENT_PACKAGE"
+
 /** Ключ источника в transactions.source: вид и пакет, например «BANK:kz.kaspi.mobile». */
 fun sourceKey(kind: SourceKind, packageName: String): String = "${kind.name}:$packageName"
 
@@ -39,6 +43,8 @@ enum class TxKind(val title: String) {
     TRANSFER_OUT("Перевод исходящий"),
     TRANSFER_IN("Перевод входящий"),
     OWN_TRANSFER("Между своими счетами"),
+    /** Снятие наличных: деньги уходят со счёта в наличные, тратой не считается. */
+    WITHDRAWAL("Снятие наличных"),
     CASHBACK("Кэшбэк"),
     TOPUP("Пополнение"),
     DECLINED("Отказ");
@@ -51,7 +57,7 @@ enum class TxKind(val title: String) {
         PURCHASE, FEE -> 1
         REFUND -> -1
         TRANSFER_OUT -> if (transferOutIsSpending) 1 else 0
-        TRANSFER_IN, OWN_TRANSFER, CASHBACK, TOPUP, DECLINED -> 0
+        TRANSFER_IN, OWN_TRANSFER, WITHDRAWAL, CASHBACK, TOPUP, DECLINED -> 0
     }
 
     /** Поступление денег: входящий перевод, пополнение, кэшбэк. Возврат сюда не входит — он уменьшает траты. */
@@ -59,6 +65,17 @@ enum class TxKind(val title: String) {
 
     /** Нужна ли операции категория. Поступления, свои переводы и отказы в «Неразобранное» не попадают. */
     val needsCategory: Boolean get() = this == PURCHASE || this == FEE || this == REFUND || this == TRANSFER_OUT
+
+    /** Как операция меняет остаток своего счёта: +1 — прибавляет, -1 — убавляет, 0 — не меняет. */
+    val balanceSign: Int
+        get() = when (this) {
+            PURCHASE, FEE, TRANSFER_OUT, OWN_TRANSFER, WITHDRAWAL -> -1
+            REFUND, TRANSFER_IN, CASHBACK, TOPUP -> 1
+            DECLINED -> 0
+        }
+
+    /** Деньги переходят на другой свой счёт (в том числе в наличные). */
+    val movesBetweenAccounts: Boolean get() = this == OWN_TRANSFER || this == WITHDRAWAL
 }
 
 /** Сырое уведомление в том виде, в каком его отдала система. */
@@ -86,6 +103,8 @@ data class ParsedTx(
     val merchantRaw: String?,
     val cardMask: String?,
     val occurredAt: Instant,
+    /** Остаток, который банк написал в этом же уведомлении («Доступно: …»), в тенге. Нужен только для сверки. */
+    val availableMinor: Long? = null,
 )
 
 sealed interface ParseResult {
@@ -101,3 +120,14 @@ sealed interface ParseResult {
 enum class ParseStatus { PENDING, PARSED, IGNORED, FAILED, RESOLVED, DISMISSED }
 
 enum class MatchType { EXACT, PREFIX, REGEX }
+
+enum class AccountKind { BANK, CASH }
+
+/** Что записано в планах: обязательный платёж, зарплата или разовое ожидаемое поступление. */
+enum class PlanType(val title: String) {
+    MANDATORY("Обязательный платёж"),
+    SALARY("Зарплата"),
+    EXPECTED("Ожидаемое поступление");
+
+    val isIncome: Boolean get() = this != MANDATORY
+}

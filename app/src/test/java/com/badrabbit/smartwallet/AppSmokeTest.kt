@@ -79,6 +79,18 @@ class AppSmokeTest {
         app.repository.rememberMerchant("COFFEE BOOM", cats.getValue("Кафе и рестораны").id)
         app.repository.rememberMerchant("TECHNODOM", cats.getValue("Дом").id)
         app.repository.applyRulesToUncategorized()
+        // Лимиты: один с запасом, один превышенный.
+        app.repository.saveCategory(cats.getValue("Продукты").copy(limitMinor = 8_000_000))
+        app.repository.saveCategory(cats.getValue("Кафе и рестораны").copy(limitMinor = 300_000))
+        // Деньги: наличные, обязательные платежи и ожидаемые поступления.
+        val today = java.time.LocalDate.now(com.badrabbit.smartwallet.pipeline.ALMATY)
+        fun plan(type: com.badrabbit.smartwallet.domain.PlanType, name: String, tenge: Long, day: Int? = null, due: Long? = null) =
+            com.badrabbit.smartwallet.data.PlanEntity(type = type, name = name, amountMinor = tenge * 100, dayOfMonth = day, dueDay = due)
+        app.repository.saveAccount(app.database.accountDao().all().first { it.kind == com.badrabbit.smartwallet.domain.AccountKind.CASH }, 1_500_000)
+        app.repository.savePlan(plan(com.badrabbit.smartwallet.domain.PlanType.MANDATORY, "Коммуналка", 32_000, day = today.plusDays(2).dayOfMonth))
+        app.repository.savePlan(plan(com.badrabbit.smartwallet.domain.PlanType.MANDATORY, "Связь", 5_000, day = today.plusDays(12).dayOfMonth))
+        app.repository.savePlan(plan(com.badrabbit.smartwallet.domain.PlanType.SALARY, "Зарплата, вторая", 180_000, day = today.plusDays(5).dayOfMonth))
+        app.repository.savePlan(plan(com.badrabbit.smartwallet.domain.PlanType.EXPECTED, "Вернут долг", 20_000, due = today.plusDays(9).toEpochDay()))
     }
 
     @Test fun allScreensOpenWithRealData() {
@@ -86,6 +98,13 @@ class AppSmokeTest {
         rule.onAllNodesWithText("Лента").onFirst().assertExists()
         rule.onAllNodesWithText("MAGNUM CASH&CARRY ALMATY KZ").onFirst().assertExists()
         shot("1-feed")
+
+        rule.onNodeWithText("Свободные деньги").performClick()
+        rule.onNodeWithText("Счета и наличные").assertExists()
+        shot("3-money")
+        rule.onNode(androidx.compose.ui.test.hasScrollAction()).performScrollToNode(androidx.compose.ui.test.hasText("Обещанные деньги"))
+        shot("3-money-plans")
+        rule.onAllNodesWithText("Лента").onFirst().performClick()
 
         // Диалог ввода траты здесь не открываем: поле ввода в нём мигает курсором,
         // и тестовая среда никогда не дожидается «покоя». Его проверять на устройстве.

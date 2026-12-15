@@ -1,22 +1,34 @@
 package com.badrabbit.smartwallet.pipeline
 
 import androidx.room.withTransaction
+import com.badrabbit.smartwallet.data.AccountEntity
 import com.badrabbit.smartwallet.data.AppDatabase
 import com.badrabbit.smartwallet.data.RawNotificationEntity
 import com.badrabbit.smartwallet.data.TransactionEntity
+import com.badrabbit.smartwallet.domain.AccountKind
 import com.badrabbit.smartwallet.domain.MerchantNormalizer
+import com.badrabbit.smartwallet.domain.isBankKey
+import com.badrabbit.smartwallet.domain.packageOfKey
 import com.badrabbit.smartwallet.domain.ParseResult
 import com.badrabbit.smartwallet.domain.ParseStatus
 import com.badrabbit.smartwallet.domain.RECEIPT_PACKAGE
 import com.badrabbit.smartwallet.domain.RECEIPT_SOURCE
 import com.badrabbit.smartwallet.domain.RawNotification
+import com.badrabbit.smartwallet.domain.STATEMENT_SOURCE
+import com.badrabbit.smartwallet.domain.TxKind
 import com.badrabbit.smartwallet.domain.sourceKey
 import com.badrabbit.smartwallet.domain.SourceKind
+import com.badrabbit.smartwallet.parse.AmountParser
+import com.badrabbit.smartwallet.parse.BankText
 import com.badrabbit.smartwallet.parse.Parsers
 import com.badrabbit.smartwallet.receipt.ReceiptParser
+import com.badrabbit.smartwallet.statement.StatementRow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
+
+/** Итог загрузки выписки: сколько операций добавлено, сколько уже было, сколько строк не поняты. */
+data class StatementResult(val added: Int, val existing: Int, val skipped: Int)
 
 enum class IngestOutcome { NOT_WHITELISTED, DUPLICATE, PARSED, MERGED, IGNORED, FAILED }
 
@@ -26,12 +38,15 @@ enum class IngestOutcome { NOT_WHITELISTED, DUPLICATE, PARSED, MERGED, IGNORED, 
  */
 class Pipeline(
     private val db: AppDatabase,
+    /** Название источника из настроек: так называется счёт, который создаётся для нового банка. */
+    private val labelOf: (packageName: String) -> String = { it },
     /**
      * Белый список из настроек: вид источника по пакету и каналу, null — источник не подключён.
      * Всё, что не прошло, отбрасывается и нигде не хранится.
      */
     private val kindOf: (packageName: String, channelId: String?) -> SourceKind?,
 ) {
+    private val accountDao = db.accountDao()
     private val mutex = Mutex()
     private val rawDao = db.rawDao()
     private val txDao = db.transactionDao()
@@ -70,6 +85,71 @@ class Pipeline(
                 process(entity.copy(id = id))
             }
         }
+    }
+
+    /**
+     * Загрузка выписки. У строки выписки есть только дата, поэтому сверка идёт по дню:
+     * если на этот день уже есть столько же операций на ту же сумму в ту же сторону
+     * (из уведомлений, квитанций, прошлой выписки или внесённых вручную), новые не создаются.
+     * Добавляется только недостающее, так что одну и ту же выписку можно загружать сколько угодно раз.
+     */
+    suspend fun importStatement(rows: List<StatementRow>, text: String? = null): StatementResult = mutex.withLock {
+        db.withTransaction {
+            val rules = db.ruleDao().all()
+            val accountId = text?.let { accountByName(it) } ?: soleBankAccount()
+            val cashId = cashAccount()
+            var added = 0
+            var existing = 0
+            // Выписка идёт от новых операций к старым: запоминаем место строки внутри её дня.
+            val orderInDay = HashMap<java.time.LocalDate, Int>()
+            val known = rows.filter { it.kind != null }.map { r -> r to orderInDay.merge(r.date, 1, Int::plus)!! }
+
+            for ((key, group) in known.groupBy { (r, _) -> StatementKey(r.date, r.amountMinor, r.currency, r.incoming) }) {
+                val dayStart = key.date.atStartOfDay(ALMATY).toInstant().toEpochMilli()
+                val dayEnd = key.date.plusDays(1).atStartOfDay(ALMATY).toInstant().toEpochMilli()
+                val present = txDao.byAmountBetween(key.amountMinor, key.currency, dayStart, dayEnd)
+                    .filter { fits(it.kind, key.incoming) }
+                    .toMutableList()
+                val missing = group.toMutableList()
+                // Сначала снимаем пары с тем же получателем, потом остальные совпадения по сумме.
+                missing.removeAll { (r, _) -> present.firstOrNull { it.merchantKey == MerchantNormalizer.key(r.details) }?.also(present::remove) != null }
+                repeat(minOf(present.size, missing.size)) { missing.removeAt(missing.lastIndex) }
+                existing += group.size - missing.size
+
+                for ((r, order) in missing) {
+                    val merchantKey = MerchantNormalizer.key(r.details)
+                    txDao.insert(
+                        TransactionEntity(
+                            source = STATEMENT_SOURCE,
+                            kind = r.kind!!,
+                            amountMinor = r.amountMinor,
+                            currency = r.currency,
+                            merchantRaw = r.details,
+                            merchantKey = merchantKey,
+                            cardMask = null,
+                            // Времени в выписке нет: ставим полдень и разводим операции дня по секундам.
+                            occurredAt = dayStart + NOON_MS - order * 1000L,
+                            categoryId = Categorizer.categorize(merchantKey, rules),
+                            accountId = accountId,
+                            toAccountId = cashId.takeIf { r.kind == TxKind.WITHDRAWAL },
+                        ),
+                    )
+                    added++
+                }
+            }
+            StatementResult(added, existing, skipped = rows.size - known.size)
+        }
+    }
+
+    private data class StatementKey(val date: java.time.LocalDate, val amountMinor: Long, val currency: String, val incoming: Boolean)
+
+    /** Подходит ли уже записанная операция к строке выписки по направлению денег. Отказ не сверяется. */
+    private fun fits(kind: TxKind, incoming: Boolean): Boolean = when (kind) {
+        TxKind.PURCHASE, TxKind.FEE, TxKind.TRANSFER_OUT -> !incoming
+        TxKind.TRANSFER_IN, TxKind.TOPUP, TxKind.CASHBACK, TxKind.REFUND -> incoming
+        TxKind.OWN_TRANSFER -> true
+        TxKind.WITHDRAWAL -> !incoming
+        TxKind.DECLINED -> false
     }
 
     /**
@@ -120,7 +200,8 @@ class Pipeline(
                     cardMask = tx.cardMask?.takeLast(4),
                     occurredAt = tx.occurredAt.toEpochMilli(),
                     categoryId = null,
-                )
+                    availableMinor = tx.availableMinor,
+                ).let { it.copy(accountId = accountFor(it, n.body, n.title), toAccountId = cashAccount().takeIf { _ -> it.kind == TxKind.WITHDRAWAL }) }
                 val rules = db.ruleDao().all()
                 val target = Deduplicator.findTarget(
                     new,
@@ -133,12 +214,80 @@ class Pipeline(
                 if (target != null) {
                     val merged = Deduplicator.merge(target, new)
                     txDao.update(merged.copy(categoryId = merged.categoryId ?: Categorizer.categorize(merged.merchantKey, rules)))
+                    seedOpening(merged)
                     IngestOutcome.MERGED
                 } else {
                     txDao.insert(new.copy(categoryId = Categorizer.categorize(new.merchantKey, rules)))
+                    seedOpening(new)
                     IngestOutcome.PARSED
                 }
             }
+        }
+    }
+
+    /** Счёт банка по пакету его приложения; для нового банка счёт создаётся сам. */
+    private suspend fun bankAccount(packageName: String, product: String?): Long =
+        accountDao.all().firstOrNull { it.kind == AccountKind.BANK && it.packageName == packageName && it.product == product }?.id
+            ?: accountDao.insert(AccountEntity(name = product ?: labelOf(packageName), kind = AccountKind.BANK, packageName = packageName, product = product))
+
+    /**
+     * Название продукта — заголовок уведомления, если это именно название («Kaspi Gold»),
+     * а не тип операции или сумма (некоторые банки пишут в заголовке «Покупка»).
+     */
+    private fun productOf(title: String?): String? = title?.trim()?.takeIf {
+        it.length in 2..30 && BankText.classify(it) == null && AmountParser.findAll(it).isEmpty()
+    }
+
+    private suspend fun soleBankAccount(): Long? = accountDao.all().singleOrNull { it.kind == AccountKind.BANK }?.id
+
+    private suspend fun cashAccount(): Long? = accountDao.all().firstOrNull { it.kind == AccountKind.CASH }?.id
+
+    /**
+     * Счёт, чьё название встречается в тексте квитанции или выписки: сначала ищем название целиком
+     * («Kaspi Gold»), потом по первому слову — если так называется только один счёт.
+     */
+    private suspend fun accountByName(text: String): Long? {
+        val banks = accountDao.all().filter { it.kind == AccountKind.BANK && it.name.trim().length >= 3 }
+        banks.firstOrNull { text.contains(it.name.trim(), ignoreCase = true) }?.let { return it.id }
+        return banks.singleOrNull { a ->
+            val word = a.name.trim().substringBefore(' ').substringBefore('.')
+            word.length >= 3 && text.contains(word, ignoreCase = true)
+        }?.id
+    }
+
+    /**
+     * К какому счёту отнести операцию. Банк — по своему приложению. Кошелёк сам банк не называет:
+     * берём счёт прошлой операции по той же карте. Квитанция — по названию банка в тексте.
+     * Если подсказок нет, а банк подключён один, то это он.
+     */
+    private suspend fun accountFor(tx: TransactionEntity, text: String?, title: String? = null): Long? {
+        val pkg = packageOfKey(tx.source)
+        if (isBankKey(tx.source) && pkg != null) return bankAccount(pkg, productOf(title))
+        return tx.cardMask?.let { txDao.accountOfCard(it) } ?: text?.let { accountByName(it) } ?: soleBankAccount()
+    }
+
+    /**
+     * Первый остаток счёта берём из уведомления банка: если начальная сумма ещё не задана,
+     * а банк написал «Доступно», отсчёт начинается с этой операции.
+     */
+    private suspend fun seedOpening(tx: TransactionEntity) {
+        val available = tx.availableMinor ?: return
+        val account = tx.accountId?.let { accountDao.byId(it) } ?: return
+        if (account.openingMinor != null) return
+        accountDao.update(account.copy(openingMinor = available - Money.effect(tx, account.id), openingAt = tx.occurredAt))
+    }
+
+    /** Операции, записанные до появления счетов, разносим по счетам. Ручные не трогаем. */
+    suspend fun assignAccounts(): Int = mutex.withLock {
+        db.withTransaction {
+            var n = 0
+            for (tx in txDao.withoutAccount()) {
+                val title = tx.rawIds.firstNotNullOfOrNull { rawDao.byId(it) }?.title
+                val accountId = accountFor(tx, null, title) ?: continue
+                txDao.update(tx.copy(accountId = accountId, toAccountId = tx.toAccountId ?: cashAccount().takeIf { tx.kind == TxKind.WITHDRAWAL }))
+                n++
+            }
+            n
         }
     }
 
@@ -191,5 +340,6 @@ class Pipeline(
 
     companion object {
         const val REPOST_WINDOW_MS = 2 * 60 * 1000L
+        private const val NOON_MS = 12 * 60 * 60 * 1000L
     }
 }

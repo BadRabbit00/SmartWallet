@@ -14,7 +14,7 @@ import com.badrabbit.smartwallet.domain.TxKind
  * Лишние каналы уведомлений отсекаются ещё раньше — фильтром канала в настройках источника.
  */
 class WalletParser : NotificationParser {
-    override val version = 3
+    override val version = 4
 
     private val cardMask = Regex("[•*·●]{2,}\\s?(\\d{4})(?!\\d)")
     private val refund = Regex("возврат|refund", RegexOption.IGNORE_CASE)
@@ -40,7 +40,7 @@ class WalletParser : NotificationParser {
 
 /** Источник вида «банк»: любой банк, общий разбор по схеме и словам-признакам. */
 class BankParser : NotificationParser {
-    override val version = 3
+    override val version = 4
 
     override fun parse(n: RawNotification): ParseResult = BankText.parse(n)
 }

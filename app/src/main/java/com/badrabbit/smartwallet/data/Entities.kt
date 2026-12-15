@@ -6,7 +6,9 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
+import com.badrabbit.smartwallet.domain.AccountKind
 import com.badrabbit.smartwallet.domain.MatchType
+import com.badrabbit.smartwallet.domain.PlanType
 import com.badrabbit.smartwallet.domain.ParseStatus
 import com.badrabbit.smartwallet.domain.RawNotification
 import com.badrabbit.smartwallet.domain.TxKind
@@ -73,6 +75,48 @@ data class TransactionEntity(
     /** Пользователь правил поля руками — перепарсинг такую запись не трогает. */
     @ColumnInfo(name = "user_edited") val userEdited: Boolean = false,
     val note: String? = null,
+    /** Счёт, по которому прошла операция; null — счёт не определён. */
+    @ColumnInfo(name = "account_id") val accountId: Long? = null,
+    /** Куда ушли деньги при снятии наличных и переводе между своими счетами. */
+    @ColumnInfo(name = "to_account_id") val toAccountId: Long? = null,
+    /** Остаток из уведомления банка сразу после операции — только для сверки. */
+    @ColumnInfo(name = "available_minor") val availableMinor: Long? = null,
+)
+
+/** Счёт в банке или наличные. Остаток приложение считает само: начальная сумма плюс операции после неё. */
+@Entity(tableName = "accounts")
+data class AccountEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val kind: AccountKind,
+    /** Приложение-источник, чьи операции идут на этот счёт. */
+    @ColumnInfo(name = "package") val packageName: String? = null,
+    /**
+     * Продукт банка из заголовка уведомления («Kaspi Gold», «Kaspi Red»): у каждого свой остаток,
+     * поэтому и счёт свой. null — банк продукты в заголовке не называет.
+     */
+    val product: String? = null,
+    /** Сколько было на счёте в момент [openingAt]; null — ещё неизвестно. */
+    @ColumnInfo(name = "opening_minor") val openingMinor: Long? = null,
+    @ColumnInfo(name = "opening_at") val openingAt: Long = 0,
+)
+
+/** Обязательный платёж, зарплата или ожидаемое поступление. */
+@Entity(tableName = "plans")
+data class PlanEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: PlanType,
+    val name: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    /** Число месяца для того, что повторяется каждый месяц. */
+    @ColumnInfo(name = "day_of_month") val dayOfMonth: Int? = null,
+    /** Дата разового поступления (дни от начала эпохи). */
+    @ColumnInfo(name = "due_day") val dueDay: Long? = null,
+    /** Магазин или отправитель: по нему приложение само замечает, что платёж прошёл или зарплата пришла. */
+    @ColumnInfo(name = "merchant_key") val merchantKey: String? = null,
+    @ColumnInfo(name = "account_id") val accountId: Long? = null,
+    /** День, когда отметили вручную «оплачено» или «получено». */
+    @ColumnInfo(name = "done_day") val doneDay: Long? = null,
 )
 
 /** «Магазин → категория». */
@@ -105,6 +149,10 @@ data class CategoryEntity(
     /** Номер тональной пары в палитре Eva (0 — нейтральная). */
     val color: Long,
     @ColumnInfo(name = "counts_as_spending") val countsAsSpending: Boolean = true,
+    /** Лимит расходов на период (месяц) в тиынах; null — лимита нет. */
+    @ColumnInfo(name = "limit_minor") val limitMinor: Long? = null,
+    /** Обязательная категория: её деньги не считаются свободными. */
+    @ColumnInfo(defaultValue = "0") val mandatory: Boolean = false,
 )
 
 class Converters {
@@ -114,6 +162,10 @@ class Converters {
     @TypeConverter fun stringToStatus(v: String): ParseStatus = ParseStatus.valueOf(v)
     @TypeConverter fun matchToString(v: MatchType): String = v.name
     @TypeConverter fun stringToMatch(v: String): MatchType = MatchType.valueOf(v)
+    @TypeConverter fun accountKindToString(v: AccountKind): String = v.name
+    @TypeConverter fun stringToAccountKind(v: String): AccountKind = AccountKind.valueOf(v)
+    @TypeConverter fun planTypeToString(v: PlanType): String = v.name
+    @TypeConverter fun stringToPlanType(v: String): PlanType = PlanType.valueOf(v)
 
     /** Список id хранится как ",1,2," — так его можно искать через LIKE '%,5,%'. */
     @TypeConverter fun idsToString(v: List<Long>): String = if (v.isEmpty()) "" else v.joinToString(",", ",", ",")

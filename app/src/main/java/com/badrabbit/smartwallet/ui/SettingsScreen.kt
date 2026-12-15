@@ -57,6 +57,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     val seen by Discovery.seen.collectAsStateWithLifecycle()
     val debugLog by DebugLog.entries.collectAsStateWithLifecycle()
     val discovering = discoveryUntil > service.now
+    var monthStart by remember(state.monthStartDay) { mutableStateOf(state.monthStartDay.toString()) }
     var retention by remember(state.rawRetentionDays) { mutableStateOf(state.rawRetentionDays.toString()) }
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
     var editSource by remember { mutableStateOf<SourceConfig?>(null) }
@@ -149,9 +150,20 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         item {
             Column {
                 SegHeader("Учёт")
-                SegRow(0, 1) {
+                SegRow(0, 2) {
                     Label("Исходящие переводы — это траты", "Отдельный перевод можно исключить, сменив его тип на «Между своими счетами»")
                     EvaToggle(state.transferOutIsSpending, { vm.settings.setTransferOutIsSpending(it) })
+                }
+                SegRow(1, 2) {
+                    EvaField(
+                        "Месяц для лимитов начинается с числа", monthStart,
+                        { v ->
+                            monthStart = v.filter { it.isDigit() }.take(2)
+                            monthStart.toIntOrNull()?.takeIf { it in 1..31 }?.let { vm.settings.setMonthStartDay(it) }
+                        },
+                        Modifier.weight(1f), keyboard = KeyboardType.Number,
+                        hint = "Например, день зарплаты. Если в месяце такого числа нет, берётся последний день.",
+                    )
                 }
             }
         }

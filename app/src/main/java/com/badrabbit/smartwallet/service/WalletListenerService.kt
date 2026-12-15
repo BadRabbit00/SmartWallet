@@ -116,6 +116,7 @@ class WalletListenerService : NotificationListenerService() {
         app.settings.setLastPushAt(System.currentTimeMillis())
         app.scope.launch {
             val result = runCatching { app.pipeline.ingest(raw) }
+            if (result.getOrNull() == IngestOutcome.PARSED || result.getOrNull() == IngestOutcome.MERGED) runCatching { Reminders.check(app) }
             debug {
                 val outcome = result.fold(::describe) { "ошибка: ${it.javaClass.simpleName}" }
                 "$pkg, канал ${n.channelId ?: "не указан"}: $outcome"

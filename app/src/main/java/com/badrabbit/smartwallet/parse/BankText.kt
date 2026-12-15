@@ -53,6 +53,13 @@ internal object BankText {
         !balanceBefore.containsMatchIn(text.substring(0, m.range.first))
     }
 
+    private val availableBefore = rx("(доступно|остаток|баланс|balans|қолжетімді|қалдық|available|balance)\\s*:?\\s*$")
+
+    /** Остаток после операции, если банк его написал («Доступно: 12 345 ₸»). Только тенге. */
+    fun available(text: String): Long? = AmountParser.findAll(text)
+        .firstOrNull { m -> availableBefore.containsMatchIn(text.substring(0, m.range.first)) }
+        ?.money?.takeIf { it.currency == "KZT" }?.minor
+
     fun cardMask(text: String): String? = cardMask.find(text)?.groupValues?.get(1)
 
     /** Магазин (или получатель/отправитель перевода). */
@@ -121,12 +128,13 @@ internal object BankText {
             word.contains("возврат") || word.startsWith("отмена") -> TxKind.REFUND
             word.startsWith("комиссия") -> TxKind.FEE
             word.startsWith("оплата") -> if (who?.contains("обслуживание", ignoreCase = true) == true) TxKind.FEE else TxKind.PURCHASE
-            // Снятие наличных и погашение кредитной линии — деньги остаются своими; наличные траты вносятся вручную.
-            word.startsWith("снятие") || word.startsWith("внесено") -> TxKind.OWN_TRANSFER
+            // Снятие наличных уходит в «Наличные», погашение кредитной линии — деньги остаются своими.
+            word.startsWith("снятие") -> TxKind.WITHDRAWAL
+            word.startsWith("внесено") -> TxKind.OWN_TRANSFER
             // «Пополнение: 40 000 ₸ Гүлнұр А.» — входящий перевод от человека; «В Терминале» — пополнение.
             else -> if (who != null && !notPerson.containsMatchIn(who)) TxKind.TRANSFER_IN else TxKind.TOPUP
         }
-        return ParseResult.Parsed(ParsedTx(kind, amount.money.minor, amount.money.currency, who, cardMask(text), n.postTime))
+        return ParseResult.Parsed(ParsedTx(kind, amount.money.minor, amount.money.currency, who, cardMask(text), n.postTime, available(text)))
     }
 
     /** Общий сценарий разбора банковского пуша. */
@@ -164,6 +172,7 @@ internal object BankText {
                 merchantRaw = merchant(body, amount, kind) ?: titleKind?.let { merchantFromTitle(n.title!!) },
                 cardMask = cardMask(body),
                 occurredAt = n.postTime,
+                availableMinor = available(body),
             ),
         )
     }

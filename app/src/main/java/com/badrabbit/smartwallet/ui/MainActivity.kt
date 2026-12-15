@@ -183,6 +183,8 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
     val activity = androidx.activity.compose.LocalActivity.current as MainActivity
     var tab by rememberSaveable { mutableStateOf(Tab.FEED) }
     var adding by remember { mutableStateOf(false) }
+    var showMoney by rememberSaveable { mutableStateOf(false) }
+    val accounts by vm.accounts.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
     val categories by vm.categories.collectAsStateWithLifecycle()
@@ -227,13 +229,14 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
             }
         },
         floatingActionButton = {
-            if (tab == Tab.FEED) EvaButton("Трата", { adding = true }, kind = Btn.Pri, icon = "add", large = true)
+            if (tab == Tab.FEED && !showMoney) EvaButton("Трата", { adding = true }, kind = Btn.Pri, icon = "add", large = true)
         },
-        bottomBar = { EvaNavBar(tab, pending) { tab = it } },
+        bottomBar = { EvaNavBar(tab, pending) { tab = it; showMoney = false } },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                Tab.FEED -> FeedScreen(vm, service, onOpenAccess, onBattery)
+            if (showMoney) MoneyScreen(vm) { showMoney = false }
+            else when (tab) {
+                Tab.FEED -> FeedScreen(vm, service, onOpenAccess, onBattery) { showMoney = true }
                 Tab.UNPARSED -> UnparsedScreen(vm)
                 Tab.SUMMARY -> SummaryScreen(vm)
                 Tab.CATEGORIES -> CategoriesScreen(vm)
@@ -243,7 +246,7 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
     }
 
     if (adding) {
-        TxEditor(initial = null, raw = null, categories = categories, onDismiss = { adding = false }) {
+        TxEditor(initial = null, raw = null, categories = categories, accounts = accounts, onDismiss = { adding = false }) {
             vm.saveTransaction(it); adding = false
         }
     }

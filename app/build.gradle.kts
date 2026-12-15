@@ -85,6 +85,7 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.sqlcipher)
     implementation(libs.tesseract)
+    implementation(libs.pdfbox)
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit)
