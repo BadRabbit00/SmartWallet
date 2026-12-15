@@ -1,5 +1,18 @@
 package com.badrabbit.smartwallet.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -193,6 +206,39 @@ private fun EvaNavBar(current: Tab, pending: Int, onSelect: (Tab) -> Unit) {
     }
 }
 
+/**
+ * Кнопка «плюс» и её меню. При нажатии плюс поворачивается в крестик, над ним по очереди
+ * появляются маленькие круглые кнопки со значком и подписью рядом. Экран под меню плотно
+ * затемняется, поэтому подписи читаются на любом фоне без подложек.
+ */
+@Composable
+private fun AddMenu(open: Boolean, onToggle: () -> Unit, items: List<Triple<String, String, () -> Unit>>) {
+    val turn by animateFloatAsState(if (open) 45f else 0f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "plus")
+    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        items.forEachIndexed { i, (icon, label, onClick) ->
+            AnimatedVisibility(
+                visible = open,
+                enter = fadeIn(tween(160, delayMillis = (items.lastIndex - i) * 45)) + scaleIn(tween(200, delayMillis = (items.lastIndex - i) * 45), initialScale = .6f),
+                exit = fadeOut(tween(90)) + scaleOut(tween(90), targetScale = .6f),
+            ) {
+                Row(
+                    Modifier.clip(Eva.RPill).clickable(onClick = onClick).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(label, Modifier.padding(start = 14.dp), style = EvaType.LMedium, color = Eva.Fg)
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Eva.Pri), contentAlignment = Alignment.Center) {
+                        Sym(icon, size = 20, tint = Eva.OnPri)
+                    }
+                }
+            }
+        }
+        Box(
+            Modifier.size(56.dp).clip(CircleShape).background(Eva.Pri).clickable(onClick = onToggle),
+            contentAlignment = Alignment.Center,
+        ) { Sym("add", Modifier.rotate(turn), size = 28, tint = Eva.OnPri, description = if (open) "Закрыть" else "Добавить") }
+    }
+}
+
 @Composable
 private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBattery: () -> Unit) {
     val vm: WalletViewModel = viewModel()
@@ -249,16 +295,14 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
         },
         floatingActionButton = {
             if (tab == Tab.FEED && !showMoney) {
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (addMenu) {
-                        // Непрозрачная подложка: пункты лежат поверх ленты и должны читаться.
-                        val solid = Modifier.clip(Eva.RPill).background(Eva.SurfOver)
-                        EvaButton("ИИ", { addMenu = false; asking = true }, solid, icon = "auto_awesome", large = true)
-                        EvaButton("Из квитанции", { addMenu = false; activity.pickReceipts() }, solid, icon = "receipt_long", large = true)
-                        EvaButton("Вручную", { addMenu = false; adding = true }, solid, icon = "edit", large = true)
-                    }
-                    EvaButton(if (addMenu) "Закрыть" else "Добавить", { addMenu = !addMenu }, kind = Btn.Pri, icon = if (addMenu) "close" else "add", large = true)
-                }
+                AddMenu(
+                    open = addMenu, onToggle = { addMenu = !addMenu },
+                    items = listOf(
+                        Triple("auto_awesome", "ИИ") { addMenu = false; asking = true },
+                        Triple("receipt_long", "Из квитанции") { addMenu = false; activity.pickReceipts() },
+                        Triple("edit", "Вручную") { addMenu = false; adding = true },
+                    ),
+                )
             }
         },
         bottomBar = { EvaNavBar(tab, pending) { tab = it; showMoney = false } },
@@ -272,7 +316,7 @@ private fun WalletApp(lockAvailable: Boolean, onOpenAccess: () -> Unit, onBatter
                 Tab.CATEGORIES -> CategoriesScreen(vm)
                 Tab.SETTINGS -> SettingsScreen(vm, service, lockAvailable, onOpenAccess, onBattery)
             }
-            if (addMenu) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .6f)).clickable { addMenu = false })
+            if (addMenu) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .82f)).clickable { addMenu = false })
         }
     }
 
