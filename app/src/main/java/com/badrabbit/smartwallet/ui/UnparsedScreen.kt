@@ -47,7 +47,7 @@ fun UnparsedScreen(vm: WalletViewModel) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            EvaTag(sources.firstOrNull { it.packageName == raw.packageName }?.label ?: raw.packageName)
+                            EvaTag(sourceLabel("x:${raw.packageName}", sources))
                             EvaTag("${shortDate(dayOf(raw.postTime))}, ${timeText(raw.postTime)}")
                         }
                         raw.title?.let { Text(it, style = EvaType.LMedium) }
