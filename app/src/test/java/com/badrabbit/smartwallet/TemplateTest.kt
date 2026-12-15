@@ -146,4 +146,36 @@ class TemplateTest {
         assertTrue(db.rawDao().all().all { it.parseStatus == ParseStatus.PARSED })
         db.close()
     }
+
+    /** Набор для проверки модели решаем: безошибочная модель получает в нём полный балл. */
+    @Test fun selfTestCasesArePassableByAPerfectModel() = runTest {
+        val test = com.badrabbit.smartwallet.ai.AiSelfTest
+        val names = mapOf(
+            TxKind.PURCHASE to "purchase", TxKind.TOPUP to "top_up", TxKind.TRANSFER_OUT to "transfer_out", TxKind.TRANSFER_IN to "transfer_in",
+            TxKind.REFUND to "refund", TxKind.CASHBACK to "cashback", TxKind.WITHDRAWAL to "withdrawal", TxKind.FEE to "fee", TxKind.DECLINED to "declined",
+        )
+        var current = test.cases.first()
+        val perfect = object : com.badrabbit.smartwallet.ai.TextAi {
+            override suspend fun state() = com.badrabbit.smartwallet.ai.AiState.READY
+            override suspend fun download() = Unit
+            override suspend fun ask(prompt: String): String {
+                val c = current
+                if (c.kind == null) return """{"type":"advertisement"}"""
+                val amount = Templates.blocks(c.text).first { it.isNumber && com.badrabbit.smartwallet.parse.AmountParser.parseNumber(it.text) == c.amount }.text
+                return """{"type":"${names.getValue(c.kind!!)}","amount":"$amount","card":"${c.card.orEmpty()}","merchant":"${c.merchant.orEmpty()}"}"""
+            }
+        }
+        assertTrue(test.cases.size in 20..30)
+        val outcomes = test.cases.map { current = it; test.run(perfect, it) }
+        for (o in outcomes) {
+            assertTrue("${o.case.text} :: ${o.note}", o.ok)
+            if (o.case.kind != null) assertTrue(o.case.text, o.kindOk)
+            if (o.case.card != null) assertTrue("${o.case.text} :: карта ${o.gotCard}", o.cardOk)
+            if (o.case.merchant != null) assertTrue("${o.case.text} :: ${o.gotMerchant}", o.merchantOk)
+        }
+        val report = com.badrabbit.smartwallet.ai.AiSelfTest.Report(com.badrabbit.smartwallet.ai.AiState.READY, outcomes, test.cases.size)
+        assertEquals(outcomes.size, report.passed)
+        val text = java.io.StringWriter().also { report.write(it) }.toString()
+        assertTrue(text.contains("Ответ модели:") && text.contains("Запрос к модели"))
+    }
 }

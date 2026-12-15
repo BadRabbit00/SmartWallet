@@ -75,6 +75,8 @@ class MainActivity : FragmentActivity() {
     private val samplesSaver =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { it?.let(vm::exportRawSamples) }
 
+    private val aiTestSaver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { it?.let(vm::exportAiTest) }
+    internal fun saveAiTest(name: String) = aiTestSaver.launch(name)
     internal fun saveCsv(name: String) = csvSaver.launch(name)
     internal fun saveSamples(name: String) = samplesSaver.launch(name)
 

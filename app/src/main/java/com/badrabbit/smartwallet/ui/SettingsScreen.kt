@@ -1,5 +1,8 @@
 package com.badrabbit.smartwallet.ui
 
+import com.badrabbit.smartwallet.ai.AiSelfTest
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import com.badrabbit.smartwallet.ai.AiState
 import com.badrabbit.smartwallet.data.RawNotificationEntity
 import com.badrabbit.smartwallet.data.TemplateEntity
@@ -75,6 +78,8 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var aiState by remember { mutableStateOf<AiState?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { aiState = vm.ai.state() }
+    val aiProgress by vm.aiTestProgress.collectAsStateWithLifecycle()
+    val aiReport by vm.aiTestReport.collectAsStateWithLifecycle()
     val today = remember { LocalDate.now(ALMATY) }
     var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
 
@@ -297,6 +302,25 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                     }
                 }
                 Note("Журнал хранится только в памяти и пропадает при перезапуске. Тексты уведомлений в него не попадают.")
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(Eva.RCard).background(Eva.Surf1).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("Проверка ИИ")
+                    Text(
+                        "${AiSelfTest.cases.size} выдуманных уведомлений с известным ответом: операции разных банков, реклама, коды. " +
+                            "Показывает, сколько модель разметила верно. Модель сейчас: ${aiState?.title ?: "проверяю"}.",
+                        style = EvaType.Xs, color = Eva.Fg3,
+                    )
+                    aiProgress?.let { Text("Проверено $it из ${AiSelfTest.cases.size}", color = Eva.Fg2) }
+                    if (aiProgress == null) aiReport?.let { Text(it.summary()) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+                        if (aiProgress == null && aiReport?.outcomes?.isNotEmpty() == true) {
+                            EvaButton("Скачать результаты", { activity?.saveAiTest("ai-test-$today.txt") }, kind = Btn.Text, icon = "download")
+                        }
+                        EvaButton("Протестировать ИИ", { vm.runAiTest() }, enabled = aiProgress == null && aiState == AiState.READY, icon = "fact_check")
+                    }
+                }
             }
         }
 

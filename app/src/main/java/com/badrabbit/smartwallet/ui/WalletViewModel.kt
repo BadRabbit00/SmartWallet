@@ -95,6 +95,30 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     fun exportCsv(uri: Uri) = export(uri, "Экспорт готов") { repo.exportCsv(it) }
     fun exportRawSamples(uri: Uri) = export(uri, "Образцы сохранены") { repo.exportRawSamples(it) }
 
+    /** Проверка модели: сколько случаев пройдено и итог. Отдельной задачей, чтобы пережить блокировку экрана. */
+    val aiTestProgress = MutableStateFlow<Int?>(null)
+    val aiTestReport = MutableStateFlow<com.badrabbit.smartwallet.ai.AiSelfTest.Report?>(null)
+
+    fun runAiTest() {
+        if (aiTestProgress.value != null) return
+        aiTestProgress.value = 0
+        viewModelScope.launch(Dispatchers.IO) {
+            val test = com.badrabbit.smartwallet.ai.AiSelfTest
+            val state = ai.state()
+            val done = ArrayList<com.badrabbit.smartwallet.ai.AiSelfTest.Outcome>()
+            if (state == com.badrabbit.smartwallet.ai.AiState.READY) {
+                for (c in test.cases) {
+                    done += test.run(ai, c)
+                    aiTestProgress.value = done.size
+                }
+            }
+            aiTestReport.value = com.badrabbit.smartwallet.ai.AiSelfTest.Report(state, done, test.cases.size)
+            aiTestProgress.value = null
+        }
+    }
+
+    fun exportAiTest(uri: Uri) = export(uri, "Результаты сохранены") { out -> aiTestReport.value?.write(out) }
+
     private fun export(uri: Uri, done: String, write: suspend (java.io.Writer) -> Unit) = io(done) {
         val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
             ?: error("файл недоступен")
