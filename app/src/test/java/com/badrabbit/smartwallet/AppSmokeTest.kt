@@ -131,17 +131,6 @@ class AppSmokeTest {
         rule.onNodeWithText("Вручную").assertExists()
         rule.onNodeWithText("Из квитанции").assertExists()
         shot("1-add-menu")
-        // Варианты заднего плана под меню — для выбора на глаз.
-        val plus = androidx.compose.ui.test.hasContentDescription("Закрыть")
-        for ((name, blur, dim) in listOf(Triple("blur-only", 16, 0f), Triple("blur-dim20", 16, .2f), Triple("dim20", 0, .2f), Triple("dim40", 0, .4f))) {
-            rule.onNode(plus).performClick()
-            com.badrabbit.smartwallet.ui.AddMenuStyle.blur = blur
-            com.badrabbit.smartwallet.ui.AddMenuStyle.dim = dim
-            rule.onNode(androidx.compose.ui.test.hasContentDescription("Добавить")).performClick()
-            shot("menu-$name")
-        }
-        com.badrabbit.smartwallet.ui.AddMenuStyle.blur = 0
-        com.badrabbit.smartwallet.ui.AddMenuStyle.dim = .4f
         rule.onNodeWithText("ИИ").performClick()
         rule.onNodeWithText("Записать словами").assertExists()
         shot("1-add-ai")
