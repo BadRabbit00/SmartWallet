@@ -29,6 +29,12 @@ class TestApp : App() {
         settings.setLockEnabled(false) // биометрии в тестовой среде нет
     }
 
+    override val ai = object : com.badrabbit.smartwallet.ai.TextAi {
+        override suspend fun state() = com.badrabbit.smartwallet.ai.AiState.UNAVAILABLE
+        override suspend fun download() = Unit
+        override suspend fun ask(prompt: String): String? = null
+    }
+
     override fun openDatabase(): AppDatabase =
         Room.inMemoryDatabaseBuilder(this, AppDatabase::class.java).allowMainThreadQueries().build()
 }
@@ -72,6 +78,7 @@ class AppSmokeTest {
         push(KASPI, "Kaspi Gold", "Покупка: 38 990 ₸ TECHNODOM ASTANA KZ Доступно: 160 210 ₸", now - 2 * day)
         push(WALLET, "Steam", "$9.99 with Visa •••• 1234", now - 2 * day - 60 * min)
         push(KASPI, "Kaspi.kz", "Оплата прошла успешно", now - 10 * min)
+        push(KASPI, "Kaspi Bonus", "Начислено 150 Б за покупку в ROMASHKA", now - 12 * min)
         push(KASPI, "Kaspi Gold", "Покупка: 21 700 ₸ MAGNUM CASH&CARRY ALMATY KZ", now - 40 * day)
 
         val cats = app.database.categoryDao().all().associateBy { it.name }
@@ -132,6 +139,16 @@ class AppSmokeTest {
         rule.onNodeWithText("Разбор").performClick()
         rule.onNodeWithText("Оплата прошла успешно").assertExists()
         shot("4-unparsed")
+        // Обучение по образцу: открываем уведомление, отмечаем сумму, видим результат.
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+            .performScrollToNode(androidx.compose.ui.test.hasText("Начислено 150 Б", substring = true))
+        rule.onNode(androidx.compose.ui.test.hasText("Начислено 150 Б", substring = true)).performClick()
+        rule.onNodeWithText("Научить разбирать").assertExists()
+        rule.onNodeWithText("150").performClick()
+        rule.onNode(androidx.compose.ui.test.hasText("Кэшбэк · 150", substring = true).or(androidx.compose.ui.test.hasText("Покупка · 150", substring = true))).assertExists()
+        shot("4-teach")
+        rule.onNodeWithText("Отмена").performClick()
+        rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToIndex(0)
 
         rule.onNodeWithText("Итоги").performClick()
         rule.onNodeWithText("Потрачено").assertExists()

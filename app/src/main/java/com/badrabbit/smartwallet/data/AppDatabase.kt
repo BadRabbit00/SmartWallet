@@ -10,9 +10,9 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 @Database(
     entities = [
         RawNotificationEntity::class, TransactionEntity::class, MerchantRuleEntity::class, CategoryEntity::class,
-        AccountEntity::class, PlanEntity::class, CardEntity::class,
+        AccountEntity::class, PlanEntity::class, CardEntity::class, TemplateEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -24,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun planDao(): PlanDao
     abstract fun cardDao(): CardDao
+    abstract fun templateDao(): TemplateDao
 
     companion object {
         const val NAME = "smartwallet.db"
@@ -56,6 +57,13 @@ abstract class AppDatabase : RoomDatabase() {
                     db.execSQL("CREATE TABLE IF NOT EXISTS `cards` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `account_id` INTEGER NOT NULL, `name` TEXT NOT NULL, `mask` TEXT NOT NULL)")
                     db.execSQL("CREATE INDEX IF NOT EXISTS `index_cards_account_id` ON `cards` (`account_id`)")
                     db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_cards_mask` ON `cards` (`mask`)")
+                }
+            },
+            // Версия 5: шаблоны разбора уведомлений, собранные по образцу.
+            object : androidx.room.migration.Migration(4, 5) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `templates` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `package` TEXT NOT NULL, `kind` TEXT NOT NULL, `sample` TEXT NOT NULL, `marks` TEXT NOT NULL, `created_at` INTEGER NOT NULL)")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_templates_package` ON `templates` (`package`)")
                 }
             },
         )

@@ -32,11 +32,13 @@ fun UnparsedScreen(vm: WalletViewModel) {
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val uncategorized = remember(rows) { rows.filter { it.category == null && it.tx.kind.needsCategory } }
     var resolving by remember { mutableStateOf<RawNotificationEntity?>(null) }
+    var teaching by remember { mutableStateOf<RawNotificationEntity?>(null) }
+    val ignored by vm.ignoredRaws.collectAsStateWithLifecycle()
     var openId by remember { mutableStateOf<Long?>(null) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PagePadding, verticalArrangement = Arrangement.spacedBy(Eva.Gap)) {
         item { PageTitle("Неразобранное") }
-        if (failed.isEmpty() && uncategorized.isEmpty()) item { StatusChip("Всё разобрано. Новое появится здесь.", Status.Ok) }
+        if (failed.isEmpty() && uncategorized.isEmpty() && ignored.isEmpty()) item { StatusChip("Всё разобрано. Новое появится здесь.", Status.Ok) }
 
         if (failed.isNotEmpty()) item {
             Column {
@@ -56,10 +58,33 @@ fun UnparsedScreen(vm: WalletViewModel) {
                         raw.parseNote?.let { Text(it, style = EvaType.Xs, color = Eva.OnWarnC) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
                             EvaButton("Это не операция", { vm.dismissRaw(raw.id) }, kind = Btn.Text)
+                            EvaButton("Научить", { teaching = raw }, kind = Btn.Text)
                             EvaButton("Внести", { resolving = raw }, kind = Btn.Pri)
                         }
                     }
                 }
+            }
+        }
+
+        if (ignored.isNotEmpty()) item {
+            Column {
+                SegHeader("Пропущено", count = ignored.size.toString(), aside = "не похоже на операцию")
+                SegList(ignored, onClick = { teaching = it }) { raw ->
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            EvaTag(sourceLabel("x:${raw.packageName}", sources))
+                            EvaTag("${shortDate(dayOf(raw.postTime))}, ${timeText(raw.postTime)}")
+                        }
+                        Text(
+                            com.badrabbit.smartwallet.parse.Templates.textOf(raw.toDomain()).replace('\n', ' '),
+                            color = Eva.Fg2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Text(
+                    "Если здесь есть операция, нажми на неё и покажи, где сумма: дальше такие уведомления будут разбираться сами.",
+                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp), style = EvaType.Xs, color = Eva.Fg3,
+                )
             }
         }
 
@@ -71,6 +96,7 @@ fun UnparsedScreen(vm: WalletViewModel) {
         }
     }
 
+    teaching?.let { raw -> TemplateDialog(vm, raw) { teaching = null } }
     resolving?.let { raw ->
         TxEditor(
             initial = null, raw = raw, categories = categories, onDismiss = { resolving = null }, accounts = accounts,

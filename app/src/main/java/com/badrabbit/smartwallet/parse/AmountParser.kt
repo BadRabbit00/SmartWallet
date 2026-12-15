@@ -47,7 +47,7 @@ object AmountParser {
         return whole.toLong() * 100 + fraction.toLong()
     }
 
-    private fun normalizeCurrency(raw: String): String? = when (val c = raw.lowercase().trimEnd('.')) {
+    fun normalizeCurrency(raw: String): String? = when (val c = raw.lowercase().trimEnd('.')) {
         "" -> null
         "₸", "тенге", "тңг", "тг", "т" -> "KZT"
         "$" -> "USD"

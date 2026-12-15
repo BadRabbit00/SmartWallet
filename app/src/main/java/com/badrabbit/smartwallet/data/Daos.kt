@@ -35,6 +35,16 @@ interface RawDao {
     @Query("SELECT * FROM raw_notifications ORDER BY post_time ASC, id ASC")
     suspend fun all(): List<RawNotificationEntity>
 
+    /** Пропущенные разбором уведомления подключённых приложений: из них можно сделать шаблон. */
+    @Query("SELECT * FROM raw_notifications WHERE parse_status = 'IGNORED' AND parser_version > 0 ORDER BY post_time DESC LIMIT :limit")
+    fun observeIgnored(limit: Int): Flow<List<RawNotificationEntity>>
+
+    @Query("SELECT * FROM raw_notifications WHERE package = :packageName ORDER BY post_time DESC LIMIT :limit")
+    suspend fun recentOf(packageName: String, limit: Int): List<RawNotificationEntity>
+
+    @Query("SELECT * FROM raw_notifications WHERE package = :packageName AND parse_status IN ('FAILED', 'IGNORED') ORDER BY post_time ASC, id ASC")
+    suspend fun unparsedOf(packageName: String): List<RawNotificationEntity>
+
     @Query("SELECT COUNT(*) FROM raw_notifications")
     fun observeCount(): Flow<Int>
 
@@ -209,4 +219,19 @@ interface CardDao {
 
     @Query("SELECT * FROM cards WHERE mask = :mask")
     suspend fun byMask(mask: String): CardEntity?
+}
+
+@Dao
+interface TemplateDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(template: TemplateEntity): Long
+
+    @Delete
+    suspend fun delete(template: TemplateEntity)
+
+    @Query("SELECT * FROM templates ORDER BY package, id")
+    fun observeAll(): Flow<List<TemplateEntity>>
+
+    @Query("SELECT * FROM templates WHERE package = :packageName ORDER BY id")
+    suspend fun forPackage(packageName: String): List<TemplateEntity>
 }

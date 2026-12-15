@@ -38,6 +38,8 @@ class Settings(context: Context) {
         val lastPushAt: Long,
         val batteryPromptShown: Boolean,
         val debugMode: Boolean,
+        /** Размечать уведомления моделью на телефоне, когда человек учит приложение новому виду. */
+        val aiMarkup: Boolean,
         /** Число месяца, с которого начинается период для лимитов. */
         val monthStartDay: Int,
     )
@@ -71,6 +73,7 @@ class Settings(context: Context) {
     fun setLastPushAt(v: Long) = update { putLong(K_LAST_PUSH, v) }
     fun setMonthStartDay(v: Int) = update { putInt(K_MONTH_START, v.coerceIn(1, 31)) }
     fun setDebugMode(v: Boolean) = update { putBoolean(K_DEBUG, v) }
+    fun setAiMarkup(v: Boolean) = update { putBoolean(K_AI, v) }
     fun setBatteryPromptShown() = update { putBoolean(K_BATTERY, true) }
 
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
@@ -85,6 +88,7 @@ class Settings(context: Context) {
         lastPushAt = prefs.getLong(K_LAST_PUSH, 0),
         batteryPromptShown = prefs.getBoolean(K_BATTERY, false),
         debugMode = prefs.getBoolean(K_DEBUG, false),
+        aiMarkup = prefs.getBoolean(K_AI, false),
         monthStartDay = prefs.getInt(K_MONTH_START, 1),
     )
 
@@ -120,6 +124,7 @@ class Settings(context: Context) {
         private const val K_LAST_PUSH = "last_push_at"
         private const val K_BATTERY = "battery_prompt_shown"
         private const val K_DEBUG = "debug_mode"
+        private const val K_AI = "ai_markup"
         private const val K_MONTH_START = "month_start_day"
 
         /**

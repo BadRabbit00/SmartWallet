@@ -118,6 +118,22 @@ data class CardEntity(
     val mask: String,
 )
 
+/**
+ * Шаблон разбора: образец уведомления и отметки на нём (где сумма, валюта, карта).
+ * По нему разбираются все уведомления того же вида от этого приложения.
+ */
+@Entity(tableName = "templates", indices = [Index("package")])
+data class TemplateEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "package") val packageName: String,
+    /** Что это за операция, если в тексте нет знака. */
+    val kind: TxKind,
+    val sample: String,
+    /** Отметки в виде «ПОЛЕ:начало:конец» через запятую. */
+    val marks: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
 /** Обязательный платёж, зарплата или ожидаемое поступление. */
 @Entity(tableName = "plans")
 data class PlanEntity(

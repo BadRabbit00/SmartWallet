@@ -33,6 +33,19 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
     val rules: Flow<List<MerchantRuleEntity>> = ruleDao.observeAll()
     val failedRaws: Flow<List<RawNotificationEntity>> = rawDao.observeFailed()
     val rawCount: Flow<Int> = rawDao.observeCount()
+    val ignoredRaws: Flow<List<RawNotificationEntity>> = rawDao.observeIgnored(40)
+    val templates: Flow<List<TemplateEntity>> = db.templateDao().observeAll()
+
+    /** Сохраняет шаблон и сразу пробует им то, что раньше не разобралось. Возвращает число новых операций. */
+    suspend fun saveTemplate(t: TemplateEntity): Int {
+        db.templateDao().upsert(t)
+        return pipeline.retryUnparsed(t.packageName)
+    }
+
+    suspend fun deleteTemplate(t: TemplateEntity) = db.templateDao().delete(t)
+
+    /** Последние уведомления приложения — чтобы показать, к каким из них подходит шаблон. */
+    suspend fun recentRaws(packageName: String): List<RawNotificationEntity> = rawDao.recentOf(packageName, 60)
 
     val transactions: Flow<List<TxRow>> = combine(txDao.observeAll(), categories) { txs, cats ->
         val byId = cats.associateBy { it.id }

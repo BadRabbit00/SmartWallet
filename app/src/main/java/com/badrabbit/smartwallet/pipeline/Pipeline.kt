@@ -21,6 +21,7 @@ import com.badrabbit.smartwallet.domain.SourceKind
 import com.badrabbit.smartwallet.parse.AmountParser
 import com.badrabbit.smartwallet.parse.BankText
 import com.badrabbit.smartwallet.parse.Parsers
+import com.badrabbit.smartwallet.parse.Templates
 import com.badrabbit.smartwallet.receipt.ReceiptParser
 import com.badrabbit.smartwallet.statement.StatementRow
 import kotlinx.coroutines.sync.Mutex
@@ -48,6 +49,7 @@ class Pipeline(
 ) {
     private val accountDao = db.accountDao()
     private val cardDao = db.cardDao()
+    private val templateDao = db.templateDao()
     private val mutex = Mutex()
     private val rawDao = db.rawDao()
     private val txDao = db.transactionDao()
@@ -178,6 +180,25 @@ class Pipeline(
             abs(last.postTime - postTime) <= REPOST_WINDOW_MS
     }
 
+    private suspend fun fromTemplate(n: RawNotification): ParseResult? {
+        val text = Templates.textOf(n)
+        for (t in templateDao.forPackage(n.packageName)) {
+            val e = Templates.compile(t.sample, Templates.decode(t.marks))?.extract(text) ?: continue
+            return ParseResult.Parsed(Templates.toTx(t.kind, e, n))
+        }
+        return null
+    }
+
+    /**
+     * После сохранения шаблона: заново разбирает уведомления приложения, которые раньше
+     * не разобрались или были пропущены. Возвращает, сколько из них стали операциями.
+     */
+    suspend fun retryUnparsed(packageName: String): Int = mutex.withLock {
+        db.withTransaction {
+            rawDao.unparsedOf(packageName).count { process(it).let { r -> r == IngestOutcome.PARSED || r == IngestOutcome.MERGED } }
+        }
+    }
+
     /** Разбор одного сырого уведомления и запись результата. Вызывать внутри транзакции БД. */
     private suspend fun process(raw: RawNotificationEntity): IngestOutcome {
         val n = raw.toDomain()
@@ -188,7 +209,9 @@ class Pipeline(
             return IngestOutcome.IGNORED
         }
         val parser = if (kind == null) ReceiptParser else Parsers.forKind(kind)
-        val result = runCatching { parser.parse(n) }
+        // Шаблон, собранный по образцу, точнее общего разбора: сначала пробуем его.
+        val byTemplate = if (receipt) null else fromTemplate(n)
+        val result = byTemplate ?: runCatching { parser.parse(n) }
             .getOrElse { ParseResult.Failed("ошибка парсера: ${it.javaClass.simpleName}") }
 
         return when (result) {

@@ -1,5 +1,11 @@
 package com.badrabbit.smartwallet.ui
 
+import com.badrabbit.smartwallet.ai.AiState
+import com.badrabbit.smartwallet.data.RawNotificationEntity
+import com.badrabbit.smartwallet.data.TemplateEntity
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -64,6 +70,11 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var confirmReparse by remember { mutableStateOf<Int?>(null) }
     var editSource by remember { mutableStateOf<SourceConfig?>(null) }
     var pickApp by remember { mutableStateOf(false) }
+    val templates by vm.templates.collectAsStateWithLifecycle()
+    var editTemplate by remember { mutableStateOf<TemplateEntity?>(null) }
+    var aiState by remember { mutableStateOf<AiState?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { aiState = vm.ai.state() }
     val today = remember { LocalDate.now(ALMATY) }
     var tab by rememberSaveable { mutableStateOf(SettingsTab.GENERAL) }
 
@@ -121,6 +132,36 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                     EvaButton("Выбрать приложение", { pickApp = true }, icon = "add")
                 }
                 Note("Нажми на источник, чтобы изменить вид разбора, канал или удалить его. Уведомления остальных приложений отбрасываются сразу и нигде не сохраняются.")
+            }
+        }
+
+        if (tab == SettingsTab.BANKS) item {
+            Column {
+                SegHeader("Шаблоны разбора", count = templates.size.takeIf { it > 0 }?.toString())
+                SegRow(0, templates.size + 1) {
+                    Label(
+                        "Размечать с помощью ИИ на телефоне",
+                        "Модель сама предлагает, где в уведомлении сумма и карта. Работает на телефоне, текст никуда не уходит. " +
+                            "Сейчас: ${aiState?.title ?: "проверяю"}",
+                    )
+                    EvaToggle(state.aiMarkup, { on ->
+                        vm.settings.setAiMarkup(on)
+                        if (on && aiState == AiState.NEEDS_DOWNLOAD) scope.launch { vm.ai.download(); aiState = vm.ai.state() }
+                    }, enabled = aiState != null && aiState != AiState.UNAVAILABLE)
+                }
+                templates.forEachIndexed { i, t ->
+                    SegRow(i + 1, templates.size + 1, onClick = { editTemplate = t }) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(t.sample.replace('\n', ' '), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                EvaTag(sources.firstOrNull { it.packageName == t.packageName }?.label ?: t.packageName)
+                                EvaTag(t.kind.title)
+                            }
+                        }
+                        EvaButton("Удалить", { vm.deleteTemplate(t) }, kind = Btn.Text, icon = "delete")
+                    }
+                }
+                Note("Шаблон — это образец уведомления, на котором отмечены сумма, валюта и карта. Новый делается в «Разборе»: нажми на уведомление и отметь блоки.")
             }
         }
 
@@ -260,6 +301,11 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         }
 
         item { Note("Версия ${BuildConfig.VERSION_NAME}") }
+    }
+
+    editTemplate?.let { t ->
+        val raw = RawNotificationEntity(packageName = t.packageName, channelId = null, title = null, text = t.sample, bigText = null, subText = null, postTime = t.createdAt, sbnKey = "template")
+        TemplateDialog(vm, raw, existing = t) { editTemplate = null }
     }
 
     if (pickApp) {

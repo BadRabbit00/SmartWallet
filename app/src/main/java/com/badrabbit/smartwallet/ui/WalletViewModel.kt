@@ -29,6 +29,16 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     val rules = repo.rules.state(emptyList())
     val failedRaws = repo.failedRaws.state(emptyList())
     val rawCount = repo.rawCount.state(0)
+    val ignoredRaws = repo.ignoredRaws.state(emptyList())
+    val templates = repo.templates.state(emptyList())
+    val ai = (app as App).ai
+
+    fun saveTemplate(t: com.badrabbit.smartwallet.data.TemplateEntity) = io {
+        val n = repo.saveTemplate(t)
+        if (n > 0) "Шаблон сохранён, разобрано уведомлений: $n" else "Шаблон сохранён"
+    }
+    fun deleteTemplate(t: com.badrabbit.smartwallet.data.TemplateEntity) = io("Шаблон удалён") { repo.deleteTemplate(t); null }
+    suspend fun recentRaws(packageName: String) = kotlinx.coroutines.withContext(Dispatchers.IO) { repo.recentRaws(packageName) }
     val accounts = repo.accounts.state(emptyList())
     val cards = repo.cards.state(emptyList())
     fun saveCard(c: com.badrabbit.smartwallet.data.CardEntity) = io { repo.saveCard(c); null }
