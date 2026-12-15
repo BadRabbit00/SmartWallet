@@ -52,7 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,6 +67,16 @@ class MainActivity : FragmentActivity() {
     private var locked by mutableStateOf(true)
     private var prompting = false
     private val authenticators = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
+
+    // Выбор места для файла уводит приложение в фон, и оно блокируется: экран настроек при этом
+    // исчезает. Поэтому ответ системы принимает сама активность, а не экран.
+    private val vm get() = ViewModelProvider(this)[WalletViewModel::class.java]
+    private val csvSaver = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { it?.let(vm::exportCsv) }
+    private val samplesSaver =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-ndjson")) { it?.let(vm::exportRawSamples) }
+
+    internal fun saveCsv(name: String) = csvSaver.launch(name)
+    internal fun saveSamples(name: String) = samplesSaver.launch(name)
 
     private fun lockAvailable() =
         BiometricManager.from(this).canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS
