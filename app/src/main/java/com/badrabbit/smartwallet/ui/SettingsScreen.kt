@@ -80,6 +80,7 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
     var editTemplate by remember { mutableStateOf<TemplateEntity?>(null) }
     var aiState by remember { mutableStateOf<AiState?>(null) }
     val scope = rememberCoroutineScope()
+    var exportDays by rememberSaveable { mutableStateOf<Int?>(30) }
     LaunchedEffect(Unit) { aiState = vm.ai.state() }
     val aiProgress by vm.aiTestProgress.collectAsStateWithLifecycle()
     val aiReport by vm.aiTestReport.collectAsStateWithLifecycle()
@@ -269,9 +270,21 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
         if (tab == SettingsTab.DATA) item {
             Column {
                 SegHeader("Данные")
-                SegRow(0, 3) {
-                    Label("Экспорт в CSV", "Все операции одним файлом, место выбираешь сам")
-                    EvaButton("Сохранить", { activity?.saveCsv("wallet-$today.csv") }, icon = "download")
+                Column(Modifier.fillMaxWidth().clip(segShape(0, 3)).background(Eva.Surf1).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Выгрузка ленты")
+                    Text(
+                        "Файл Excel с двумя листами. «Выписка» — операции за срок, как в выписке банка. «Уведомления» — каждое пришедшее уведомление и чем оно стало в приложении. " +
+                            "Уведомления хранятся ${state.rawRetentionDays} дней. Место выбираешь сам.",
+                        style = EvaType.Xs, color = Eva.Fg3,
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((title, days) in EXPORT_PERIODS) EvaChip(title, exportDays == days, { exportDays = days })
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        val tag = exportDays?.let { "${it}d" } ?: "all"
+                        EvaButton("Только CSV", { activity?.saveCsv("wallet-$tag-$today.csv", exportDays) }, kind = Btn.Text)
+                        EvaButton("Сохранить", { activity?.saveWorkbook("wallet-$tag-$today.xlsx", exportDays) }, icon = "download")
+                    }
                 }
                 SegRow(1, 3) {
                     Label("Образцы пушей", "Исходные уведомления для доработки разбора. В файле есть суммы и названия магазинов")
@@ -427,3 +440,6 @@ private fun SourceDialog(initial: SourceConfig, isNew: Boolean, onDismiss: () ->
         )
     }
 }
+
+/** Сроки выгрузки ленты: подпись и число дней, null — всё. */
+private val EXPORT_PERIODS = listOf("Неделя" to 7, "Месяц" to 30, "3 месяца" to 90, "Всё" to null)

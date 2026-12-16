@@ -93,7 +93,11 @@ class MainActivity : FragmentActivity() {
     internal fun saveAiTest(name: String) = aiTestSaver.launch(name)
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) vm.importFiles(it) }
     internal fun pickReceipts() = filePicker.launch(arrayOf("application/pdf", "image/*"))
-    internal fun saveCsv(name: String) = csvSaver.launch(name)
+    internal fun saveCsv(name: String, days: Int?) { vm.exportDays = days; csvSaver.launch(name) }
+    private val workbookSaver = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ) { it?.let(vm::exportWorkbook) }
+    internal fun saveWorkbook(name: String, days: Int?) { vm.exportDays = days; workbookSaver.launch(name) }
     internal fun saveSamples(name: String) = samplesSaver.launch(name)
 
     private fun lockAvailable() =
