@@ -119,7 +119,7 @@ class Settings(context: Context) {
     fun setAiMarkup(v: Boolean) = update { putBoolean(K_AI, v) }
     fun setAiModel(v: com.badrabbit.smartwallet.ai.AiModel) = update { putString(K_AI_MODEL, v.name) }
     fun aiModel(): com.badrabbit.smartwallet.ai.AiModel = prefs.getString(K_AI_MODEL, null)
-        .let { n -> com.badrabbit.smartwallet.ai.AiModel.entries.firstOrNull { it.name == n } } ?: com.badrabbit.smartwallet.ai.AiModel.FULL
+        .let { n -> com.badrabbit.smartwallet.ai.AiModel.entries.firstOrNull { it.name == n } } ?: com.badrabbit.smartwallet.ai.AiModel.PREVIEW_FULL
     fun setBatteryPromptShown() = update { putBoolean(K_BATTERY, true) }
 
     private fun update(block: SharedPreferences.Editor.() -> Unit) {

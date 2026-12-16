@@ -328,8 +328,8 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                         scope.launch { aiState = vm.ai.state() }
                     }
                     Text(
-                        "Выбранная модель работает везде, где приложение спрашивает ИИ. Пробные версии есть не на каждом телефоне. " +
-                            "Прогони проверку на каждой и оставь ту, что размечает лучше.",
+                        "Выбранная модель работает везде, где приложение спрашивает ИИ. Пробная умная размечает точнее всех, но отвечает вдвое дольше. " +
+                            "Если пробной версии на телефоне нет, отвечает обычная умная.",
                         style = EvaType.Xs, color = Eva.Fg3,
                     )
                     if (aiState == AiState.NEEDS_DOWNLOAD) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

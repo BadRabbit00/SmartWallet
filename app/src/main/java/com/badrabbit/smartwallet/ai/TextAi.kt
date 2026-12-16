@@ -43,35 +43,48 @@ interface TextAi {
     suspend fun describe(): String? = null
 }
 
-/** Модель телефона через системную службу AICore. [choice] читается при каждом обращении. */
-class NanoAi(private val choice: () -> AiModel = { AiModel.FULL }) : TextAi {
+/**
+ * Модель телефона через системную службу AICore. [choice] читается при каждом обращении.
+ * Пробная версия есть не на каждом телефоне: если её нет, отвечает обычная умная.
+ */
+class NanoAi(private val choice: () -> AiModel = { AiModel.PREVIEW_FULL }) : TextAi {
     private val clients = HashMap<AiModel, GenerativeModel?>()
+    private val missing = HashSet<AiModel>()
 
-    private val model: GenerativeModel?
-        get() = synchronized(clients) {
-            val m = choice()
-            clients.getOrPut(m) {
-                runCatching {
-                    Generation.getClient(generationConfig { modelConfig = modelConfig { releaseStage = m.stage; preference = m.preference } })
-                }.getOrNull()
-            }
+    private fun client(m: AiModel): GenerativeModel? = synchronized(clients) {
+        clients.getOrPut(m) {
+            runCatching {
+                Generation.getClient(generationConfig { modelConfig = modelConfig { releaseStage = m.stage; preference = m.preference } })
+            }.getOrNull()
         }
+    }
 
-    override suspend fun state(): AiState = runCatching {
-        when (model?.checkStatus()) {
-            FeatureStatus.AVAILABLE -> AiState.READY
-            FeatureStatus.DOWNLOADABLE -> AiState.NEEDS_DOWNLOAD
-            FeatureStatus.DOWNLOADING -> AiState.DOWNLOADING
-            else -> AiState.UNAVAILABLE
-        }
-    }.getOrDefault(AiState.UNAVAILABLE)
+    private suspend fun status(m: AiModel): Int? = runCatching { client(m)?.checkStatus() }.getOrNull()
+
+    /** Выбранная модель, а если её на телефоне нет — обычная умная. */
+    private suspend fun actual(): AiModel {
+        val m = choice()
+        if (m == AiModel.FULL) return m
+        if (synchronized(clients) { m in missing }) return AiModel.FULL
+        val s = status(m)
+        if (s == FeatureStatus.AVAILABLE || s == FeatureStatus.DOWNLOADABLE || s == FeatureStatus.DOWNLOADING) return m
+        synchronized(clients) { missing += m }
+        return AiModel.FULL
+    }
+
+    override suspend fun state(): AiState = when (status(actual())) {
+        FeatureStatus.AVAILABLE -> AiState.READY
+        FeatureStatus.DOWNLOADABLE -> AiState.NEEDS_DOWNLOAD
+        FeatureStatus.DOWNLOADING -> AiState.DOWNLOADING
+        else -> AiState.UNAVAILABLE
+    }
 
     override suspend fun download() {
-        runCatching { model?.download()?.collect { if (it is DownloadStatus.DownloadFailed) throw it.e } }
+        runCatching { client(actual())?.download()?.collect { if (it is DownloadStatus.DownloadFailed) throw it.e } }
     }
 
     override suspend fun ask(prompt: String): String? = runCatching {
-        model?.generateContent(
+        client(actual())?.generateContent(
             generateContentRequest(TextPart(prompt)) {
                 temperature = 0f
                 topK = 1
@@ -81,9 +94,12 @@ class NanoAi(private val choice: () -> AiModel = { AiModel.FULL }) : TextAi {
     }.getOrNull()
 
     override suspend fun describe(): String? {
-        val m = model ?: return null
+        val used = actual()
+        val m = client(used) ?: return null
         val name = runCatching { m.getBaseModelName() }.getOrNull()?.ifBlank { null }
         val limit = runCatching { m.getTokenLimit() }.getOrNull()
-        return listOfNotNull(name, limit?.let { "принимает до $it токенов" }).joinToString(", ").ifEmpty { null }
+        return listOfNotNull(
+            "отвечала «${used.title}»".takeIf { used != choice() }, name, limit?.let { "принимает до $it токенов" },
+        ).joinToString(", ").ifEmpty { null }
     }
 }

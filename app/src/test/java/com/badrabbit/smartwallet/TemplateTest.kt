@@ -161,6 +161,19 @@ class TemplateTest {
             assertEquals(125_050L, e!!.amountMinor)
             assertEquals(-1, e.sign)
         }
+        // Вид назван, а суммы нет — это не операция.
+        assertFalse(AiMarkup.parse("Kaspi.kz\nОплата прошла успешно", """{"type":"purchase","amount":"","merchant":"Kaspi.kz"}""")!!.isOperation)
+        assertFalse(AiMarkup.parse("Kaspi.kz\nВаш заказ доставлен. Оцените покупку", """{"type":"purchase","amount":"Ваш заказ","merchant":"Ваш заказ"}""")!!.isOperation)
+        assertFalse(AiMarkup.parse("Банк\nНапоминаем: платёж по кредиту 34 500 ₸ до 20 декабря",
+            """{"type":"purchase","amount":"34 500","currency":"₸","merchant":"кредиту"}""")!!.isOperation)
+        // Цифры рядом с банкоматом — не карта.
+        run("Kaspi Gold\nСнятие: 20 000 ₸\nATM 0456 ALMATY\nДоступно: 81 000 ₸",
+            """{"type":"withdrawal","sign":"+","amount":"20 000","currency":"₸","card":"0456","merchant":"ATM","balance":"81 000"}""").let { (g, e) ->
+            assertEquals(TxKind.WITHDRAWAL, g.kind)
+            assertEquals(2_000_000L, e!!.amountMinor)
+            assertNull(e.card)
+            assertNull(e.sign)
+        }
         // Напоминание с суммой, но без знака и карты, операцией не становится.
         assertFalse(AiMarkup.parse("Банк\nНапоминаем: платёж по кредиту 34 500 ₸ до 20 декабря",
             """{"type":"other","amount":"34 500","currency":"₸","merchant":"кредиту"}""")!!.isOperation)
