@@ -4,14 +4,29 @@ import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
+import com.google.mlkit.genai.prompt.ModelPreference
+import com.google.mlkit.genai.prompt.ModelReleaseStage
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
+import com.google.mlkit.genai.prompt.generationConfig
+import com.google.mlkit.genai.prompt.modelConfig
 
 enum class AiState(val title: String) {
     READY("готова"),
     NEEDS_DOWNLOAD("модель ещё не скачана"),
     DOWNLOADING("модель скачивается"),
     UNAVAILABLE("на этом телефоне недоступна"),
+}
+
+/**
+ * Какую из моделей телефона спрашивать. Система даёт две на выбор, умную и быструю,
+ * и у каждой бывает новая пробная версия. Какая лучше размечает, показывает проверка.
+ */
+enum class AiModel(val title: String, internal val stage: Int, internal val preference: Int) {
+    FULL("Умная", ModelReleaseStage.STABLE, ModelPreference.FULL),
+    FAST("Быстрая", ModelReleaseStage.STABLE, ModelPreference.FAST),
+    PREVIEW_FULL("Умная, пробная версия", ModelReleaseStage.PREVIEW, ModelPreference.FULL),
+    PREVIEW_FAST("Быстрая, пробная версия", ModelReleaseStage.PREVIEW, ModelPreference.FAST),
 }
 
 /** Языковая модель, которая работает на самом телефоне. Текст уведомлений телефон не покидает. */
@@ -23,11 +38,24 @@ interface TextAi {
 
     /** Ответ модели или null, если она недоступна или отказалась. */
     suspend fun ask(prompt: String): String?
+
+    /** Как модель называет себя сама и сколько текста принимает. Для отчёта проверки. */
+    suspend fun describe(): String? = null
 }
 
-/** Gemini Nano через системную службу AICore. */
-class NanoAi : TextAi {
-    private val model: GenerativeModel? by lazy { runCatching { Generation.getClient() }.getOrNull() }
+/** Модель телефона через системную службу AICore. [choice] читается при каждом обращении. */
+class NanoAi(private val choice: () -> AiModel = { AiModel.FULL }) : TextAi {
+    private val clients = HashMap<AiModel, GenerativeModel?>()
+
+    private val model: GenerativeModel?
+        get() = synchronized(clients) {
+            val m = choice()
+            clients.getOrPut(m) {
+                runCatching {
+                    Generation.getClient(generationConfig { modelConfig = modelConfig { releaseStage = m.stage; preference = m.preference } })
+                }.getOrNull()
+            }
+        }
 
     override suspend fun state(): AiState = runCatching {
         when (model?.checkStatus()) {
@@ -51,4 +79,11 @@ class NanoAi : TextAi {
             },
         )?.candidates?.firstOrNull()?.text
     }.getOrNull()
+
+    override suspend fun describe(): String? {
+        val m = model ?: return null
+        val name = runCatching { m.getBaseModelName() }.getOrNull()?.ifBlank { null }
+        val limit = runCatching { m.getTokenLimit() }.getOrNull()
+        return listOfNotNull(name, limit?.let { "принимает до $it токенов" }).joinToString(", ").ifEmpty { null }
+    }
 }

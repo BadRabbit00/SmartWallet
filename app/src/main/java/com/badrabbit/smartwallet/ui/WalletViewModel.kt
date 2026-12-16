@@ -114,7 +114,8 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
                     aiTestProgress.value = done.size
                 }
             }
-            aiTestReport.value = com.badrabbit.smartwallet.ai.AiSelfTest.Report(state, done, test.cases.size)
+            val model = listOfNotNull(settings.aiModel().title, runCatching { ai.describe() }.getOrNull()).joinToString(", ")
+            aiTestReport.value = com.badrabbit.smartwallet.ai.AiSelfTest.Report(state, done, test.cases.size, model)
             aiTestProgress.value = null
         }
     }

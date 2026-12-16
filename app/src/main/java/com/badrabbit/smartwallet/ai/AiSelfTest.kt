@@ -33,7 +33,7 @@ object AiSelfTest {
         val merchantOk: Boolean get() = case.merchant != null && gotMerchant.equals(case.merchant, ignoreCase = true)
     }
 
-    data class Report(val state: AiState, val outcomes: List<Outcome>, val total: Int) {
+    data class Report(val state: AiState, val outcomes: List<Outcome>, val total: Int, val model: String = "") {
         val passed: Int get() = outcomes.count { it.ok }
         private fun share(of: (Case) -> Boolean, ok: (Outcome) -> Boolean) = "${outcomes.count(ok)} из ${outcomes.count { of(it.case) }}"
 
@@ -46,7 +46,9 @@ object AiSelfTest {
         ).joinToString(", ")
 
         fun write(out: Writer) {
-            out.write("Проверка модели на телефоне\n${summary()}\n\n")
+            out.write("Проверка модели на телефоне\n")
+            if (model.isNotEmpty()) out.write("Модель: $model\n")
+            out.write("${summary()}\n\n")
             out.write("Запрос к модели (текст уведомления подставляется в конец):\n${AiMarkup.prompt("<текст>")}\n")
             outcomes.forEachIndexed { i, o ->
                 out.write("\n=== ${i + 1}. ${if (o.ok) "ВЕРНО" else "ОШИБКА"} (${o.millis} мс) ===\n")

@@ -53,6 +53,8 @@ class Settings(context: Context) {
         val debugMode: Boolean,
         /** Размечать уведомления моделью на телефоне, когда человек учит приложение новому виду. */
         val aiMarkup: Boolean,
+        /** Какую модель телефона спрашивать. */
+        val aiModel: com.badrabbit.smartwallet.ai.AiModel,
         /** Число месяца, с которого начинается период для лимитов. */
         val monthStartDay: Int,
     )
@@ -115,6 +117,9 @@ class Settings(context: Context) {
     fun setMonthStartDay(v: Int) = update { putInt(K_MONTH_START, v.coerceIn(1, 31)) }
     fun setDebugMode(v: Boolean) = update { putBoolean(K_DEBUG, v) }
     fun setAiMarkup(v: Boolean) = update { putBoolean(K_AI, v) }
+    fun setAiModel(v: com.badrabbit.smartwallet.ai.AiModel) = update { putString(K_AI_MODEL, v.name) }
+    fun aiModel(): com.badrabbit.smartwallet.ai.AiModel = prefs.getString(K_AI_MODEL, null)
+        .let { n -> com.badrabbit.smartwallet.ai.AiModel.entries.firstOrNull { it.name == n } } ?: com.badrabbit.smartwallet.ai.AiModel.FULL
     fun setBatteryPromptShown() = update { putBoolean(K_BATTERY, true) }
 
     private fun update(block: SharedPreferences.Editor.() -> Unit) {
@@ -130,6 +135,7 @@ class Settings(context: Context) {
         batteryPromptShown = prefs.getBoolean(K_BATTERY, false),
         debugMode = prefs.getBoolean(K_DEBUG, false),
         aiMarkup = prefs.getBoolean(K_AI, false),
+        aiModel = aiModel(),
         monthStartDay = prefs.getInt(K_MONTH_START, 1),
     )
 
@@ -179,6 +185,7 @@ class Settings(context: Context) {
         private const val K_BATTERY = "battery_prompt_shown"
         private const val K_DEBUG = "debug_mode"
         private const val K_AI = "ai_markup"
+        private const val K_AI_MODEL = "ai_model"
         private const val K_MONTH_START = "month_start_day"
 
         /**
