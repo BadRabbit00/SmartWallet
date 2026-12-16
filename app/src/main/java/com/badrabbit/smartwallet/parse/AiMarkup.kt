@@ -60,6 +60,9 @@ object AiMarkup {
         val type = value(answer, "type")?.lowercase() ?: return null
         val said = types[type]
         if (said == null && type != "other") return AiGuess(false, null, emptyList())
+        // Без суммы операции нет, что бы модель ни говорила про вид. Напоминание о платеже — тоже не операция.
+        val saidAmount = value(answer, "amount")
+        if (saidAmount == null || saidAmount.none { it.isDigit() } || BankText.isReminder(text)) return AiGuess(false, null, emptyList())
         val blocks = Templates.blocks(text)
         val marks = ArrayList<Mark>()
 
@@ -79,7 +82,7 @@ object AiMarkup {
             return null
         }
 
-        val afterAmount = mark(Field.AMOUNT, value(answer, "amount"))
+        val afterAmount = mark(Field.AMOUNT, saidAmount)
         if (afterAmount == null) return if (said == null) AiGuess(false, null, emptyList()) else AiGuess(true, said, emptyList())
         val amount = marks.first()
         val sign = blocks.lastOrNull { it.end <= amount.start }?.takeIf { it.text in signs && it.end == amount.start }
@@ -91,7 +94,9 @@ object AiMarkup {
             ?: if (sign?.text == "+") TxKind.TOPUP else TxKind.PURCHASE
         mark(Field.CURRENCY, value(answer, "currency"), (amount.start - 4).coerceAtLeast(0))
         mark(Field.AVAILABLE, value(answer, "balance"), afterAmount)
-        if (digits == null || mark(Field.CARD, digits, text.lastIndexOf(digits)) == null) mark(Field.CARD, value(answer, "card"))
+        // Голым цифрам от модели не верим: «ATM 0456» — не карта. Название карты без цифр принимаем.
+        if (digits != null) mark(Field.CARD, digits, text.lastIndexOf(digits))
+        else mark(Field.CARD, value(answer, "card")?.takeIf { c -> c.any { it.isLetter() } })
         mark(Field.MERCHANT, value(answer, "merchant"))
         return AiGuess(true, kind, marks.sortedBy { it.start })
     }

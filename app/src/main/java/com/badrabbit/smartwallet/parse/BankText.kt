@@ -40,6 +40,11 @@ internal object BankText {
     private val counterparty = rx("(?:получатель|отправитель|кому|от кого|алушы|жіберуші)\\s*:?\\s*|\\bот\\s+|\\bto\\s+|\\bfrom\\s+")
     private val leadIn = rx("^(?:[\\s.,:;—–-]|в\\s|на\\s(?:сумму\\s)?|at\\s|в магазине\\s)+")
 
+    private val reminder = rx("напомина|не забудьте|предстоящ|reminder|еске сал")
+
+    /** Напоминание о будущем платеже: сумма есть, а денег ещё никто не списал. */
+    fun isReminder(text: String): Boolean = reminder.containsMatchIn(text)
+
     fun classify(text: String): TxKind? = when {
         declined.containsMatchIn(text) -> TxKind.DECLINED
         ownTransfer.containsMatchIn(text) -> TxKind.OWN_TRANSFER
