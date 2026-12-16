@@ -29,7 +29,18 @@ object AiMarkup {
         "merchant": the shop or the person, copied exactly, otherwise "". The first line is usually the bank or app name: use it only when no other shop or person is named.
         "balance": the remaining balance, digits only as written, without the currency, otherwise "".
         Copy every value character by character from the notification. Never invent or reformat.
-        Use "advertisement" for promotions and offers, "other" for logins, codes and reminders.
+        What each type means:
+        purchase - paying a shop or a service: покупка, оплата, списание, платёж, purchase, payment.
+        top_up - money added to the account with no sender named: пополнение, внесено.
+        transfer_in - money received from a person or a company: перевод от, вам перевели, поступление, зачисление.
+        transfer_out - money sent to a person: перевод, перевод клиенту, sent. A bare "Перевод" is transfer_out.
+        withdrawal - cash taken from an ATM only: снятие, снятие наличных, банкомат, ATM. "Списание" is not withdrawal.
+        refund - a shop returned money: возврат, отмена покупки, refund.
+        cashback - bonuses or cashback credited: кэшбэк, бонусы, начислено.
+        fee - a bank charge: комиссия, fee.
+        declined - the operation did not go through: отказ, отклонено, недостаточно средств.
+        advertisement - promotions and offers. other - logins, codes, reminders, delivery messages.
+        A line with only an amount, a shop and a card is a purchase; with "+" before the amount it is top_up.
 
         Notification:
     """.trimIndent() + "\n" + text
