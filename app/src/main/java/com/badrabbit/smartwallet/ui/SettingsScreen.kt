@@ -323,6 +323,18 @@ fun SettingsScreen(vm: WalletViewModel, service: ServiceState, lockAvailable: Bo
                             "Показывает, сколько модель разметила верно. Модель сейчас: ${aiState?.title ?: "проверяю"}.",
                         style = EvaType.Xs, color = Eva.Fg3,
                     )
+                    EvaSelect("Модель", state.aiModel, com.badrabbit.smartwallet.ai.AiModel.entries, { it.title }) { m ->
+                        vm.settings.setAiModel(m)
+                        scope.launch { aiState = vm.ai.state() }
+                    }
+                    Text(
+                        "Выбранная модель работает везде, где приложение спрашивает ИИ. Пробные версии есть не на каждом телефоне. " +
+                            "Прогони проверку на каждой и оставь ту, что размечает лучше.",
+                        style = EvaType.Xs, color = Eva.Fg3,
+                    )
+                    if (aiState == AiState.NEEDS_DOWNLOAD) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        EvaButton("Скачать модель", { scope.launch { vm.ai.download(); aiState = vm.ai.state() } }, kind = Btn.Text, icon = "download")
+                    }
                     aiProgress?.let { Text("Проверено $it из ${AiSelfTest.cases.size}", color = Eva.Fg2) }
                     if (aiProgress == null) aiReport?.let { Text(it.summary()) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {

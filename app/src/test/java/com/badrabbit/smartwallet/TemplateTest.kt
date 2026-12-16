@@ -122,6 +122,50 @@ class TemplateTest {
         assertNull(AiMarkup.parse(text, "не знаю"))
     }
 
+    /** Ответы настоящей модели с телефона (проверка от 16.12.2026): на них разбор раньше спотыкался. */
+    @Test fun realModelAnswersAreForgiven() {
+        fun run(text: String, answer: String) = AiMarkup.parse(text, answer)!!.let { g -> g to Templates.compile(text, g.marks)?.extract(text) }
+
+        // Остаток вместе с валютой.
+        val kaspi = "Kaspi Gold\nПокупка: 2 450 ₸\nMAGNUM CASH&CARRY\nДоступно: 215 300 ₸"
+        run(kaspi, """{"type":"purchase","sign":"","amount":"2 450","currency":"₸","card":"","merchant":"MAGNUM CASH&CARRY","balance":"215 300 ₸"}""").let { (g, e) ->
+            assertEquals(TxKind.PURCHASE, g.kind)
+            assertEquals(245_000L, e!!.amountMinor)
+            assertEquals(21_530_000L, e.availableMinor)
+            assertEquals("MAGNUM CASH&CARRY", e.merchant)
+        }
+        // Вид операции модель путает, словарь знает.
+        run("Kaspi Gold\nПеревод: 15 000 ₸\nДаурен С.\nДоступно: 198 000 ₸",
+            """{"type":"transfer_in","amount":"15 000","currency":"₸","merchant":"Даурен С.","balance":"198 000 ₸"}""").let { (g, e) ->
+            assertEquals(TxKind.TRANSFER_OUT, g.kind)
+            assertEquals(1_500_000L, e!!.amountMinor)
+        }
+        run("Jusan\nСписание 5 600 тг. YANDEX GO. Карта **9034. Остаток 12 400 тг",
+            """{"type":"withdrawal","sign":"-","amount":"5 600","currency":"тг","card":"9034","merchant":"YANDEX GO","balance":"12 400 тг"}""").let { (g, e) ->
+            assertEquals(TxKind.PURCHASE, g.kind)
+            assertEquals(560_000L, e!!.amountMinor)
+            assertEquals("9034", e.card)
+            assertEquals("YANDEX GO", e.merchant)
+        }
+        // «Другое», но с суммой и картой или знаком — это операция; карта берётся цифрами.
+        run("Magnum\n12 450,00 ₸ с карты Freedom Gold ••2158",
+            """{"type":"other","amount":"12 450,00","currency":"₸","card":"Freedom Gold","merchant":"Magnum","balance":""}""").let { (g, e) ->
+            assertEquals(TxKind.PURCHASE, g.kind)
+            assertEquals(1_245_000L, e!!.amountMinor)
+            assertEquals("2158", e.card)
+            assertEquals("Magnum", e.merchant)
+        }
+        run("Банк\n-1 250,50 USD MARKET ONLINE. Доступно 45 000,00 USD",
+            """{"type":"other","sign":"-","amount":"1 250,50","currency":"USD","merchant":"MARKET ONLINE","balance":"45 000,00"}""").let { (g, e) ->
+            assertEquals(TxKind.PURCHASE, g.kind)
+            assertEquals(125_050L, e!!.amountMinor)
+            assertEquals(-1, e.sign)
+        }
+        // Напоминание с суммой, но без знака и карты, операцией не становится.
+        assertFalse(AiMarkup.parse("Банк\nНапоминаем: платёж по кредиту 34 500 ₸ до 20 декабря",
+            """{"type":"other","amount":"34 500","currency":"₸","merchant":"кредиту"}""")!!.isOperation)
+    }
+
     /** Шаблон работает в конвейере: поднимает пропущенное и разбирает новое. */
     @Test fun savedTemplateParsesOldAndNewNotifications() = runTest {
         val pkg = "kz.bank.demo"

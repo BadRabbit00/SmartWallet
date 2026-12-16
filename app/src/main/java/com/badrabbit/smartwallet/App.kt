@@ -22,7 +22,7 @@ open class App : Application() {
     val receiptReader by lazy { com.badrabbit.smartwallet.receipt.ReceiptReader(this) }
     val shareImport by lazy { com.badrabbit.smartwallet.receipt.ShareImport(receiptReader, pipeline) }
     /** Модель на телефоне. В тестах подменяется. */
-    open val ai: com.badrabbit.smartwallet.ai.TextAi by lazy { com.badrabbit.smartwallet.ai.NanoAi() }
+    open val ai: com.badrabbit.smartwallet.ai.TextAi by lazy { com.badrabbit.smartwallet.ai.NanoAi(settings::aiModel) }
     val repository by lazy { Repository(database, settings, pipeline) }
 
     /** В тестах подменяется на базу в памяти: SQLCipher там не загрузить. */
