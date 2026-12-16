@@ -26,8 +26,8 @@ object AiMarkup {
         "amount": the amount of the operation, copied exactly as written, without the currency.
         "currency": the currency sign or word next to the amount, copied exactly, otherwise "".
         "card": the last digits of the card, or the card or account name, copied exactly, otherwise "".
-        "merchant": the shop or the person, copied exactly, otherwise "".
-        "balance": the remaining balance, copied exactly as written, without the currency, otherwise "".
+        "merchant": the shop or the person, copied exactly, otherwise "". The first line is usually the bank or app name: use it only when no other shop or person is named.
+        "balance": the remaining balance, digits only as written, without the currency, otherwise "".
         Copy every value character by character from the notification. Never invent or reformat.
         Use "advertisement" for promotions and offers, "other" for logins, codes and reminders.
 
@@ -38,20 +38,27 @@ object AiMarkup {
         Regex("\"$key\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json)?.groupValues?.get(1)
             ?.replace("\\\"", "\"")?.replace("\\n", "\n")?.replace("\\\\", "\\")?.trim()?.ifEmpty { null }
 
-    /** Ответ модели → отметки на блоках текста. null — ответ не похож на то, что просили. */
+    private val signs = setOf("+", "-", "−", "–")
+
+    /**
+     * Ответ модели → отметки на блоках текста. null — ответ не похож на то, что просили.
+     * Модели доверяем не во всём: вид операции сначала ищется по словарю, от числа берётся
+     * только само число (модель любит прихватить валюту), карта — по четырём цифрам из текста.
+     */
     fun parse(text: String, answer: String): AiGuess? {
         val type = value(answer, "type")?.lowercase() ?: return null
-        val kind = types[type]
-        if (kind == null) return AiGuess(false, null, emptyList())
+        val said = types[type]
+        if (said == null && type != "other") return AiGuess(false, null, emptyList())
         val blocks = Templates.blocks(text)
         val marks = ArrayList<Mark>()
 
         /** Находит кусок в тексте и растягивает его до границ блоков, не залезая на уже отмеченное. */
-        fun mark(field: Field, key: String, from: Int = 0): Int? {
-            val v = value(answer, key) ?: return null
+        fun mark(field: Field, v: String?, from: Int = 0): Int? {
+            if (v == null) return null
+            val number = field == Field.AMOUNT || field == Field.AVAILABLE
             var at = text.indexOf(v, from)
             while (at >= 0) {
-                val covered = blocks.filter { it.start < at + v.length && it.end > at }
+                val covered = blocks.filter { it.start < at + v.length && it.end > at }.let { c -> if (number) c.filter { it.isNumber }.take(1) else c }
                 if (covered.isNotEmpty()) {
                     val m = Mark(field, covered.first().start, covered.last().end)
                     if (marks.none { it.start < m.end && it.end > m.start }) { marks += m; return m.end }
@@ -61,16 +68,20 @@ object AiMarkup {
             return null
         }
 
-        val afterAmount = mark(Field.AMOUNT, "amount") ?: return AiGuess(true, kind, emptyList())
+        val afterAmount = mark(Field.AMOUNT, value(answer, "amount"))
+        if (afterAmount == null) return if (said == null) AiGuess(false, null, emptyList()) else AiGuess(true, said, emptyList())
         val amount = marks.first()
-        value(answer, "sign")?.let { s ->
-            blocks.lastOrNull { it.end <= amount.start }?.takeIf { it.text == s && it.text in setOf("+", "-", "−", "–") }
-                ?.let { marks += Mark(Field.SIGN, it.start, it.end) }
-        }
-        mark(Field.CURRENCY, "currency", (amount.start - 4).coerceAtLeast(0))
-        mark(Field.AVAILABLE, "balance", afterAmount)
-        mark(Field.CARD, "card")
-        mark(Field.MERCHANT, "merchant")
+        val sign = blocks.lastOrNull { it.end <= amount.start }?.takeIf { it.text in signs && it.end == amount.start }
+        if (sign != null) marks += Mark(Field.SIGN, sign.start, sign.end)
+        val digits = BankText.cardMask(text)
+        // «Другое» с суммой — операция, только если рядом знак или карта: так пишут банки без слов.
+        if (said == null && sign == null && digits == null) return AiGuess(false, null, emptyList())
+        val kind = BankText.classify(text)?.takeIf { it != TxKind.OWN_TRANSFER } ?: said
+            ?: if (sign?.text == "+") TxKind.TOPUP else TxKind.PURCHASE
+        mark(Field.CURRENCY, value(answer, "currency"), (amount.start - 4).coerceAtLeast(0))
+        mark(Field.AVAILABLE, value(answer, "balance"), afterAmount)
+        if (digits == null || mark(Field.CARD, digits, text.lastIndexOf(digits)) == null) mark(Field.CARD, value(answer, "card"))
+        mark(Field.MERCHANT, value(answer, "merchant"))
         return AiGuess(true, kind, marks.sortedBy { it.start })
     }
 }

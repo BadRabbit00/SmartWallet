@@ -71,7 +71,7 @@ object AiSelfTest {
         Case("Magnum\n12 450,00 ₸ с карты Freedom Gold ••2158", TxKind.PURCHASE, 1_245_000, card = "2158", merchant = "Magnum"),
         Case("Steam\n$9.99 with Visa •••• 1234", TxKind.PURCHASE, 999, card = "1234", merchant = "Steam"),
         Case("Freedom Bank\nОплата 8 712,00 KZT. ALMATUSHKA. Карта *2158. Доступно 41 288,00 KZT", TxKind.PURCHASE, 871_200, card = "2158", merchant = "ALMATUSHKA"),
-        Case("Freedom Bank\nЗачисление 150 000,00 KZT на карту *7741. Доступно 191 288,00 KZT", TxKind.TOPUP, 15_000_000, card = "7741"),
+        Case("Freedom Bank\nЗачисление 150 000,00 KZT на карту *7741. Доступно 191 288,00 KZT", TxKind.TRANSFER_IN, 15_000_000, card = "7741"),
         Case("Halyk\nPokupka 3 990 KZT, KOFEINYA 12, karta *4410, ostatok 56 010 KZT", TxKind.PURCHASE, 399_000, card = "4410", merchant = "KOFEINYA 12"),
         Case("Банк\n-1 250,50 USD MARKET ONLINE. Доступно 45 000,00 USD", TxKind.PURCHASE, 125_050, merchant = "MARKET ONLINE"),
         Case("Банк\n+3 000 KZT от ТОО Ромашка. Баланс 48 000 KZT", TxKind.TOPUP, 300_000, merchant = "ТОО Ромашка"),
