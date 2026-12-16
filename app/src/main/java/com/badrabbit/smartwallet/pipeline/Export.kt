@@ -24,9 +24,10 @@ object Export {
         return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' || it == ';' }) "\"${s.replace("\"", "\"\"")}\"" else s
     }
 
-    fun writeTransactionsCsv(rows: List<TxRow>, out: Writer) {
+    /** [accounts] — названия счетов по id: с ними видно, куда записана операция и откуда перевод. */
+    fun writeTransactionsCsv(rows: List<TxRow>, out: Writer, accounts: Map<Long, String> = emptyMap()) {
         out.write("﻿") // чтобы Excel понял UTF-8
-        out.write("id,occurred_at,kind,amount,currency,merchant,merchant_key,card,category,source,is_manual,note\n")
+        out.write("id,occurred_at,kind,amount,currency,merchant,merchant_key,card,category,source,is_manual,note,account,to_account,bank_balance\n")
         for (r in rows) {
             val t = r.tx
             out.write(
@@ -43,10 +44,72 @@ object Export {
                     t.mergedSources.joinToString("+"),
                     if (t.isManual) "1" else "0",
                     t.note,
+                    t.accountId?.let(accounts::get),
+                    t.toAccountId?.let(accounts::get),
+                    t.availableMinor?.let(::plainAmount),
                 ).joinToString(",") { csv(it) } + "\n",
             )
         }
         out.flush()
+    }
+
+    private val statusTitle = mapOf(
+        com.badrabbit.smartwallet.domain.ParseStatus.PENDING to "Ждёт разбора",
+        com.badrabbit.smartwallet.domain.ParseStatus.PARSED to "Записано",
+        com.badrabbit.smartwallet.domain.ParseStatus.IGNORED to "Пропущено: не операция",
+        com.badrabbit.smartwallet.domain.ParseStatus.FAILED to "Не разобрано",
+        com.badrabbit.smartwallet.domain.ParseStatus.RESOLVED to "Разобрано вручную",
+        com.badrabbit.smartwallet.domain.ParseStatus.DISMISSED to "Отклонено вручную",
+    )
+
+    private fun time(at: Long): String = stamp.format(Instant.ofEpochMilli(at).atZone(ALMATY))
+
+    /** Сумма со знаком: минус — деньги ушли со счёта, плюс — пришли. Отказ остаётся без знака. */
+    private fun signed(t: com.badrabbit.smartwallet.data.TransactionEntity): Xlsx.Num =
+        Xlsx.Num(plainAmount(if (t.kind.balanceSign < 0) -t.amountMinor else t.amountMinor))
+
+    /**
+     * Выгрузка ленты в Excel двумя листами. «Выписка» — операции, как в выписке банка.
+     * «Уведомления» — каждое пришедшее уведомление и то, чем оно стало в приложении,
+     * чтобы искать пропущенные и неверно записанные платежи.
+     */
+    fun writeWorkbook(
+        rows: List<TxRow>,
+        raws: List<RawNotificationEntity>,
+        accounts: Map<Long, String>,
+        appName: (String) -> String,
+        out: java.io.OutputStream,
+    ) {
+        val statement = Xlsx.Sheet(
+            "Выписка",
+            listOf("№", "Дата", "Операция", "Сумма", "Валюта", "Кто или где", "Карта", "Счёт", "На счёт", "Категория", "Источник", "Вручную", "Заметка", "Остаток от банка"),
+            rows.map { r ->
+                val t = r.tx
+                listOf(
+                    t.id, time(t.occurredAt), t.kind.title, signed(t), t.currency, t.merchantRaw, t.cardMask,
+                    t.accountId?.let(accounts::get), t.toAccountId?.let(accounts::get), r.category?.name,
+                    t.mergedSources.joinToString(" + ") { s -> appName(s.substringAfter(':')) },
+                    if (t.isManual) "да" else null, t.note, t.availableMinor?.let { Xlsx.Num(plainAmount(it)) },
+                )
+            },
+            listOf(6, 19, 22, 13, 8, 30, 8, 18, 18, 20, 24, 9, 24, 16),
+        )
+        val byRaw = HashMap<Long, TxRow>()
+        for (r in rows) for (id in r.tx.rawIds) byRaw[id] = r
+        val notifications = Xlsx.Sheet(
+            "Уведомления",
+            listOf("Пришло", "Приложение", "Заголовок", "Текст", "Что с ним стало", "Пояснение", "№ операции", "Операция", "Сумма", "Валюта", "Кто или где", "Счёт", "Категория"),
+            raws.map { n ->
+                val r = byRaw[n.id]
+                val t = r?.tx
+                listOf(
+                    time(n.postTime), appName(n.packageName), n.title, n.bigText ?: n.text, statusTitle[n.parseStatus], n.parseNote,
+                    t?.id, t?.kind?.title, t?.let(::signed), t?.currency, t?.merchantRaw, t?.accountId?.let(accounts::get), r?.category?.name,
+                )
+            },
+            listOf(19, 18, 22, 60, 24, 30, 10, 22, 13, 8, 30, 18, 20),
+        )
+        Xlsx.write(listOf(statement, notifications), out)
     }
 
     private fun json(v: String?): String = if (v == null) "null" else buildString {

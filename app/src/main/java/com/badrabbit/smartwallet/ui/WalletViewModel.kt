@@ -94,7 +94,14 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     fun reparse(from: Long, to: Long) = io { "Перепарсено уведомлений: ${repo.reparse(from, to)}" }
     fun purgeRaw() = io { "Удалено старых уведомлений: ${repo.purgeOldRaw()}" }
 
-    fun exportCsv(uri: Uri) = export(uri, "Экспорт готов") { repo.exportCsv(it) }
+    /** За сколько дней выгружать ленту; null — всю. Живёт здесь, потому что экран настроек пропадает, пока выбирается место для файла. */
+    var exportDays: Int? = null
+    fun exportCsv(uri: Uri) = export(uri, "Экспорт готов") { repo.exportCsv(it, exportDays) }
+    fun exportWorkbook(uri: Uri) = io("Выгрузка готова") {
+        val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt") ?: error("файл недоступен")
+        stream.use { repo.exportWorkbook(it, exportDays) }
+        null
+    }
     fun exportRawSamples(uri: Uri) = export(uri, "Образцы сохранены") { repo.exportRawSamples(it) }
 
     /** Проверка модели: сколько случаев пройдено и итог. Отдельной задачей, чтобы пережить блокировку экрана. */

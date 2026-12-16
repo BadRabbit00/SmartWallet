@@ -267,6 +267,36 @@ class ExportTest {
         assertEquals("-0.05", Export.plainAmount(-5))
     }
 
+    /** Выгрузка в Excel: два листа, уведомление стоит рядом с операцией, которой оно стало. */
+    @Test fun workbookHasStatementAndNotifications() {
+        val cat = CategoryEntity(1, "Продукты", "shopping_cart", 0)
+        val tx = TransactionEntity(7, listOf(11), "BANK:kz.bank", listOf("BANK:kz.bank"), TxKind.PURCHASE, 125_050, "KZT",
+            "Лавка <у дома> & Ко", "ЛАВКА", "1234", 1_765_700_000_000, 1, accountId = 3, availableMinor = 9_000_000)
+        val taken = com.badrabbit.smartwallet.data.RawNotificationEntity(11, "kz.bank", null, "Банк", "Покупка 1 250,50 ₸", null, null, 1_765_700_000_000, "k1",
+            com.badrabbit.smartwallet.domain.ParseStatus.PARSED)
+        val skipped = com.badrabbit.smartwallet.data.RawNotificationEntity(12, "kz.bank", null, "Банк", "Скидки до 50%", null, null, 1_765_700_100_000, "k2",
+            com.badrabbit.smartwallet.domain.ParseStatus.IGNORED, parseNote = "реклама")
+        val bytes = java.io.ByteArrayOutputStream().also {
+            Export.writeWorkbook(listOf(TxRow(tx, cat)), listOf(skipped, taken), mapOf(3L to "Основной"), { "Мой банк" }, it)
+        }.toByteArray()
+        java.io.File("build").apply { mkdirs() }.resolve("export-sample.xlsx").writeBytes(bytes)
+        val files = HashMap<String, String>()
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) { val e = zip.nextEntry ?: break; files[e.name] = zip.readBytes().toString(Charsets.UTF_8) }
+        }
+        assertTrue(files.getValue("xl/workbook.xml").contains("name=\"Выписка\""))
+        assertTrue(files.getValue("xl/workbook.xml").contains("name=\"Уведомления\""))
+        val statement = files.getValue("xl/worksheets/sheet1.xml")
+        assertTrue(statement, statement.contains("<v>-1250.50</v>"))
+        assertTrue(statement, statement.contains("Лавка &lt;у дома&gt; &amp; Ко"))
+        assertTrue(statement, statement.contains("Основной") && statement.contains("Мой банк") && statement.contains("<v>90000.00</v>"))
+        val notes = files.getValue("xl/worksheets/sheet2.xml")
+        assertTrue(notes, notes.contains("Покупка 1 250,50 ₸") && notes.contains("Записано") && notes.contains("<v>-1250.50</v>"))
+        assertTrue(notes, notes.contains("Скидки до 50%") && notes.contains("Пропущено: не операция") && notes.contains("реклама"))
+        // Файл должен быть правильным XML: его открывает Excel, а он ошибок не прощает.
+        for ((name, body) in files) javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(body.byteInputStream()).also { assertNotNull(name, it) }
+    }
+
     @Test fun appPickerFiltersByNameAndPackage() {
         val apps = listOf(
             com.badrabbit.smartwallet.ui.InstalledApp("kz.bank.one", "Первый банк"),

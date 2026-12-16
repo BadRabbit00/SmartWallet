@@ -243,9 +243,24 @@ class Repository(private val db: AppDatabase, val settings: Settings, val pipeli
     suspend fun purgeOldRaw(now: Long = System.currentTimeMillis()): Int =
         rawDao.deleteOlderThan(now - settings.state.value.rawRetentionDays * 24L * 60 * 60 * 1000)
 
-    suspend fun exportCsv(out: Writer) {
+    /** [days] — за сколько последних дней; null — все операции. Сначала новые, как в ленте. */
+    suspend fun exportCsv(out: Writer, days: Int? = null, now: Long = System.currentTimeMillis()) {
         val cats = categoryDao.all().associateBy { it.id }
-        Export.writeTransactionsCsv(txDao.all().map { TxRow(it, it.categoryId?.let(cats::get)) }, out)
+        val from = days?.let { now - it * 24L * 60 * 60 * 1000 } ?: Long.MIN_VALUE
+        val rows = txDao.all().filter { it.occurredAt >= from }.sortedByDescending { it.occurredAt }
+        Export.writeTransactionsCsv(rows.map { TxRow(it, it.categoryId?.let(cats::get)) }, out, accountDao.all().associate { it.id to it.name })
+    }
+
+    /** Лента и уведомления за срок одним файлом Excel. [days] — за сколько последних дней; null — всё. */
+    suspend fun exportWorkbook(out: java.io.OutputStream, days: Int? = null, now: Long = System.currentTimeMillis()) {
+        val cats = categoryDao.all().associateBy { it.id }
+        val from = days?.let { now - it * 24L * 60 * 60 * 1000 } ?: Long.MIN_VALUE
+        val rows = txDao.all().filter { it.occurredAt >= from }.sortedByDescending { it.occurredAt }
+        val raws = rawDao.all().filter { it.postTime >= from }.sortedByDescending { it.postTime }
+        Export.writeWorkbook(
+            rows.map { TxRow(it, it.categoryId?.let(cats::get)) }, raws, accountDao.all().associate { it.id to it.name },
+            { pkg -> settings.source(pkg)?.label ?: pkg }, out,
+        )
     }
 
     suspend fun exportRawSamples(out: Writer) = Export.writeRawSamples(rawDao.all(), out)
